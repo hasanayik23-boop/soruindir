@@ -1,0 +1,811 @@
+<?php
+/**
+ * Plugin Name: Soruindir Forum
+ * Description: Öğretmen ve öğrenciler için modern forum: kategoriler, bölümler, konular, alıntı, beğeni, arama, moderasyon ve spam koruması.
+ * Version: 1.0.0
+ * Author: soruindir.net
+ */
+if (!defined('ABSPATH')) exit;
+
+if (!class_exists('SXF')) {
+class SXF {
+    const DB = 3;
+    const YOL = 'forum';
+    const KONU_SAYFA = 20;
+    const MESAJ_SAYFA = 15;
+    private static $o = null;
+    private $sayfa = null;   // çözümlenen forum sayfası
+    public static function o() { return self::$o ?: (self::$o = new self()); }
+
+    private function __construct() {
+        add_action('init', array($this, 'kur'), 5);
+        add_action('template_redirect', array($this, 'yonlendir'), 4);
+        add_action('admin_menu', array($this, 'menu'));
+        add_action('admin_init', array($this, 'admin_islem'));
+        add_action('init', function () { if (function_exists('wp_register_sitemap_provider') && class_exists('WP_Sitemaps_Provider')) wp_register_sitemap_provider('sxforum', new SXF_Harita()); }, 20);
+    }
+
+    /* =========================================================
+     * Veritabanı
+     * ========================================================= */
+    public static function t($ad) { global $wpdb; return $wpdb->prefix . 'sxf_' . $ad; }
+    public function kur() {
+        if ((int) get_option('sxf_db') >= self::DB) return;
+        global $wpdb; require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $c = $wpdb->get_charset_collate();
+        dbDelta("CREATE TABLE " . self::t('bolum') . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  ust bigint(20) unsigned NOT NULL DEFAULT 0,
+  ad varchar(190) NOT NULL DEFAULT '',
+  slug varchar(190) NOT NULL DEFAULT '',
+  aciklama text,
+  ikon varchar(32) NOT NULL DEFAULT '',
+  renk varchar(16) NOT NULL DEFAULT '',
+  sira int(11) NOT NULL DEFAULT 0,
+  kilitli tinyint(1) NOT NULL DEFAULT 0,
+  konu_say int(11) NOT NULL DEFAULT 0,
+  mesaj_say int(11) NOT NULL DEFAULT 0,
+  son_mesaj bigint(20) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY  (id),
+  KEY ust (ust),
+  KEY slug (slug)
+) $c;");
+        dbDelta("CREATE TABLE " . self::t('konu') . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  bolum bigint(20) unsigned NOT NULL DEFAULT 0,
+  baslik varchar(190) NOT NULL DEFAULT '',
+  slug varchar(190) NOT NULL DEFAULT '',
+  uye bigint(20) unsigned NOT NULL DEFAULT 0,
+  tarih datetime NOT NULL DEFAULT '2000-01-01 00:00:00',
+  son_tarih datetime NOT NULL DEFAULT '2000-01-01 00:00:00',
+  son_uye bigint(20) unsigned NOT NULL DEFAULT 0,
+  son_mesaj bigint(20) unsigned NOT NULL DEFAULT 0,
+  ilk_mesaj bigint(20) unsigned NOT NULL DEFAULT 0,
+  cevap int(11) NOT NULL DEFAULT 0,
+  goruntu int(11) NOT NULL DEFAULT 0,
+  sabit tinyint(1) NOT NULL DEFAULT 0,
+  kilitli tinyint(1) NOT NULL DEFAULT 0,
+  durum tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY  (id),
+  KEY bolum (bolum,durum,sabit,son_tarih),
+  KEY uye (uye)
+) $c;");
+        dbDelta("CREATE TABLE " . self::t('mesaj') . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  konu bigint(20) unsigned NOT NULL DEFAULT 0,
+  bolum bigint(20) unsigned NOT NULL DEFAULT 0,
+  uye bigint(20) unsigned NOT NULL DEFAULT 0,
+  icerik longtext,
+  tarih datetime NOT NULL DEFAULT '2000-01-01 00:00:00',
+  duzenleme datetime NOT NULL DEFAULT '2000-01-01 00:00:00',
+  duzenleyen bigint(20) unsigned NOT NULL DEFAULT 0,
+  durum tinyint(1) NOT NULL DEFAULT 1,
+  begeni int(11) NOT NULL DEFAULT 0,
+  iz varchar(64) NOT NULL DEFAULT '',
+  PRIMARY KEY  (id),
+  KEY konu (konu,durum,tarih),
+  KEY uye (uye),
+  KEY durum (durum)
+) $c;");
+        dbDelta("CREATE TABLE " . self::t('begeni') . " (
+  mesaj bigint(20) unsigned NOT NULL DEFAULT 0,
+  uye bigint(20) unsigned NOT NULL DEFAULT 0,
+  tarih datetime NOT NULL DEFAULT '2000-01-01 00:00:00',
+  PRIMARY KEY  (mesaj,uye)
+) $c;");
+        dbDelta("CREATE TABLE " . self::t('sikayet') . " (
+  id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  mesaj bigint(20) unsigned NOT NULL DEFAULT 0,
+  uye bigint(20) unsigned NOT NULL DEFAULT 0,
+  neden varchar(255) NOT NULL DEFAULT '',
+  tarih datetime NOT NULL DEFAULT '2000-01-01 00:00:00',
+  durum tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY  (id),
+  KEY durum (durum)
+) $c;");
+        if (!(int) $wpdb->get_var("SELECT COUNT(*) FROM " . self::t('bolum'))) $this->ornek_bolumler();
+        update_option('sxf_db', self::DB);
+    }
+    private function ornek_bolumler() {
+        global $wpdb; $s = 0;
+        $l = array(
+            array('Genel', '🏠', '#2563eb', array(array('Duyurular', '📣', 'Site ve forumla ilgili duyurular', 1), array('Tanışma ve sohbet', '👋', 'Kendinizi tanıtın, meslektaşlarınızla sohbet edin'))),
+            array('Öğretmenler Odası', '🧑‍🏫', '#0f766e', array(array('Mevzuat ve özlük hakları', '⚖️', 'Yönetmelikler, izinler, ek ders, maaş ve özlük işlemleri'), array('Atama, tayin ve sınavlar', '🧭', 'Atama, il içi / iller arası yer değiştirme, AGS ve EKYS'), array('Ölçme-değerlendirme ve yazılılar', '📝', 'Ortak yazılılar, senaryolar, performans görevleri ve puanlama'), array('Evrak ve yazışmalar', '🗂️', 'Tutanaklar, planlar, dilekçeler ve resmî yazışma'), array('Sınıf yönetimi ve rehberlik', '🧩', 'Sınıf yönetimi, kaynaştırma, BEP ve rehberlik çalışmaları'))),
+            array('Branşlar', '📚', '#7c3aed', array(array('Türkçe ve Türk dili-edebiyatı', '📖', ''), array('Matematik', '➗', ''), array('Fen bilimleri, fizik, kimya, biyoloji', '🔬', ''), array('Sosyal bilgiler, tarih, coğrafya', '🌍', ''), array('Yabancı diller', '🗣️', ''), array('Sınıf öğretmenliği ve okul öncesi', '🎒', ''), array('Din kültürü, felsefe ve diğer dersler', '🕊️', ''), array('Meslek dersleri', '🛠️', ''))),
+            array('Öğrenciler ve sınavlar', '🎓', '#ea580c', array(array('LGS', '🎯', 'LGS hazırlık, tercih ve sonuçlar'), array('YKS', '🏛️', 'TYT, AYT, YDT ve üniversite tercihleri'), array('KPSS, ALES, DGS ve diğer sınavlar', '📋', ''))),
+            array('Soruindir', '💡', '#475569', array(array('Öneri, istek ve hata bildirimi', '💬', 'Siteyle ilgili öneri ve isteklerinizi yazın'))),
+        );
+        foreach ($l as $k) {
+            $wpdb->insert(self::t('bolum'), array('ust' => 0, 'ad' => $k[0], 'slug' => self::slug($k[0]), 'ikon' => $k[1], 'renk' => $k[2], 'sira' => ++$s, 'aciklama' => ''));
+            $kid = $wpdb->insert_id;
+            foreach ($k[3] as $f) $wpdb->insert(self::t('bolum'), array('ust' => $kid, 'ad' => $f[0], 'slug' => self::benzersiz_slug(self::slug($f[0])), 'ikon' => $f[1], 'aciklama' => $f[2], 'kilitli' => empty($f[3]) ? 0 : 1, 'sira' => ++$s));
+        }
+    }
+    public static function slug($s) { $s = strtr(mb_strtolower((string) $s, 'UTF-8'), array('ç' => 'c', 'ğ' => 'g', 'ı' => 'i', 'İ' => 'i', 'i̇' => 'i', 'ö' => 'o', 'ş' => 's', 'ü' => 'u', 'â' => 'a', 'î' => 'i', 'û' => 'u')); $s = preg_replace('/[^a-z0-9]+/', '-', remove_accents($s)); return trim(substr($s, 0, 80), '-') ?: 'konu'; }
+    private static function benzersiz_slug($s) { global $wpdb; $b = $s; $i = 2; $yasak = array('konu', 'ara', 'uye', 'mesaj', 'son-mesajlar', 'duzenle', 'yeni-konu'); while (in_array($s, $yasak, true) || $wpdb->get_var($wpdb->prepare("SELECT id FROM " . self::t('bolum') . " WHERE slug=%s", $s))) $s = $b . '-' . $i++; return $s; }
+
+    /* =========================================================
+     * Yardımcılar
+     * ========================================================= */
+    public static function url($p = '') { return home_url('/' . self::YOL . '/' . ($p !== '' ? trim($p, '/') . '/' : '')); }
+    public static function konu_url($k, $sayfa = 1) { return self::url('konu/' . (int) $k->id . '-' . $k->slug) . ($sayfa > 1 ? '?s=' . (int) $sayfa : ''); }
+    public static function bolum_url($b) { return self::url($b->slug); }
+    public static function uye_url($id) { return self::url('uye/' . (int) $id); }
+    public static function mod() { return current_user_can('moderate_comments') || current_user_can('manage_options'); }
+    public static function simdi() { return current_time('mysql', true); }
+    public static function once($t) {
+        $f = time() - strtotime($t . ' UTC'); if ($f < 60) return 'az önce'; if ($f < 3600) return floor($f / 60) . ' dk önce'; if ($f < 86400) return floor($f / 3600) . ' saat önce';
+        if ($f < 172800) return 'dün ' . wp_date('H:i', strtotime($t . ' UTC')); if ($f < 604800) return floor($f / 86400) . ' gün önce'; return wp_date('d.m.Y', strtotime($t . ' UTC'));
+    }
+    public static function tam_tarih($t) { return wp_date('d.m.Y H:i', strtotime($t . ' UTC')); }
+    public static function uye($id) {
+        static $c = array(); $id = (int) $id; if (isset($c[$id])) return $c[$id];
+        $u = $id ? get_userdata($id) : null;
+        $ad = $u ? ($u->display_name ?: $u->user_login) : 'Misafir';
+        return $c[$id] = (object) array('id' => $id, 'ad' => $ad, 'var' => (bool) $u, 'kayit' => $u ? $u->user_registered : '', 'mesaj' => $u ? (int) get_user_meta($id, 'sxf_mesaj', true) : 0, 'yonetici' => $u && user_can($u, 'manage_options'), 'mod' => $u && (user_can($u, 'moderate_comments') || user_can($u, 'manage_options')), 'imza' => $u ? (string) get_user_meta($id, 'sxf_imza', true) : '', 'unvan' => $u ? (string) get_user_meta($id, 'sxf_unvan', true) : '');
+    }
+    public static function rutbe($u) {
+        if ($u->yonetici) return array('Yönetici', 'y'); if ($u->mod) return array('Moderatör', 'm');
+        $n = $u->mesaj; if ($n >= 500) return array('Forum ustası', 'u'); if ($n >= 200) return array('Kıdemli üye', 'k'); if ($n >= 50) return array('Aktif üye', 'a'); if ($n >= 10) return array('Üye', 'o'); return array('Yeni üye', 'n');
+    }
+    public static function avatar($u, $boy = 44) {
+        $renk = array('#2563eb', '#0f766e', '#7c3aed', '#db2777', '#ea580c', '#0891b2', '#4f46e5', '#16a34a', '#b45309', '#be123c');
+        $p = preg_split('/\s+/u', trim($u->ad)); $h = mb_strtoupper(mb_substr($p[0], 0, 1) . (count($p) > 1 ? mb_substr(end($p), 0, 1) : ''), 'UTF-8');
+        return '<span class="sxf-av" style="--b:' . (int) $boy . 'px;background:' . $renk[$u->id % count($renk)] . '" aria-hidden="true">' . esc_html($h ?: '?') . '</span>';
+    }
+    public static function giris_url() {
+        $git = isset($_SERVER['REQUEST_URI']) ? home_url(wp_unslash($_SERVER['REQUEST_URI'])) : self::url();
+        if (class_exists('OSC_Sinav') && method_exists('OSC_Sinav', 'sayfa_url')) return OSC_Sinav::sayfa_url('osc_sp_uye_sayfa', array('git' => $git));
+        return wp_login_url($git);
+    }
+    public static function ayar($k) {
+        $v = wp_parse_args((array) get_option('sxf_ayar', array()), array('link_esik' => 3, 'yeni_onay' => 0, 'yasakli' => '', 'aralik' => 20, 'saatlik_konu' => 6, 'aciklama' => 'Öğretmenler, öğrenciler ve veliler için soru, deneyim ve bilgi paylaşım forumu.'));
+        return $v[$k];
+    }
+
+    /* =========================================================
+     * BBCode → güvenli HTML
+     * ========================================================= */
+    public static function bicim($m) {
+        $s = esc_html(str_replace("\r", '', (string) $m));
+        $kod = array();
+        $s = preg_replace_callback('#\[code\](.*?)\[/code\]#is', function ($x) use (&$kod) { $kod[] = '<pre class="sxf-kod"><code>' . trim($x[1], "\n") . '</code></pre>'; return "\x01" . (count($kod) - 1) . "\x01"; }, $s);
+        $guvenli = function ($u) { $u = html_entity_decode(trim($u), ENT_QUOTES, 'UTF-8'); return preg_match('#^https?://#i', $u) ? esc_url($u) : ''; };
+        $s = preg_replace_callback('#\[img\](.*?)\[/img\]#i', function ($x) use ($guvenli) { $u = $guvenli($x[1]); return $u ? '<img src="' . $u . '" alt="" loading="lazy" class="sxf-img">' : ''; }, $s);
+        $s = preg_replace_callback('#\[url=([^\]]+)\](.*?)\[/url\]#is', function ($x) use ($guvenli) { $u = $guvenli($x[1]); return $u ? '<a href="' . $u . '" rel="nofollow ugc noopener" target="_blank">' . $x[2] . '</a>' : $x[2]; }, $s);
+        $s = preg_replace_callback('#\[url\](.*?)\[/url\]#i', function ($x) use ($guvenli) { $u = $guvenli($x[1]); return $u ? '<a href="' . $u . '" rel="nofollow ugc noopener" target="_blank">' . $x[1] . '</a>' : $x[1]; }, $s);
+        // çıplak bağlantılar
+        $s = preg_replace_callback('#(?<![="\'>])\bhttps?://[^\s<\[\]]+#i', function ($x) { $u = esc_url(html_entity_decode($x[0], ENT_QUOTES, 'UTF-8')); $g = mb_strlen($x[0]) > 60 ? mb_substr($x[0], 0, 45) . '…' . mb_substr($x[0], -10) : $x[0]; return '<a href="' . $u . '" rel="nofollow ugc noopener" target="_blank">' . $g . '</a>'; }, $s);
+        foreach (array('b' => 'strong', 'i' => 'em', 'u' => 'u', 's' => 's') as $b => $h) $s = preg_replace('#\[' . $b . '\](.*?)\[/' . $b . '\]#is', '<' . $h . '>$1</' . $h . '>', $s);
+        $s = preg_replace('#\[(center|right)\](.*?)\[/\1\]#is', '<div style="text-align:$1">$2</div>', $s);
+        $s = preg_replace_callback('#\[list\](.*?)\[/list\]#is', function ($x) { $l = array_filter(array_map('trim', explode('[*]', $x[1])), 'strlen'); return '<ul class="sxf-liste">' . implode('', array_map(function ($y) { return '<li>' . $y . '</li>'; }, $l)) . '</ul>'; }, $s);
+        for ($i = 0; $i < 4; $i++) {
+            $s = preg_replace_callback('#\[quote(?:=([^\]]{1,80}))?\](?!.*\[quote)(.*?)\[/quote\]#is', function ($x) { $k = trim($x[1], " \"'"); return '<blockquote class="sxf-alinti">' . ($k !== '' ? '<cite>' . $k . ' yazdı:</cite>' : '') . trim($x[2]) . '</blockquote>'; }, $s);
+        }
+        $s = preg_replace('#\[/?(quote|b|i|u|s|url|img|list|center|right)[^\]]*\]#i', '', $s);
+        $s = nl2br($s);
+        $s = preg_replace('#<br />\s*(<(?:blockquote|/blockquote|ul|/ul|li|/li|pre|div|/div)[^>]*>)#', '$1', $s);
+        $s = preg_replace('#(</(?:blockquote|ul|pre|div)>|<(?:ul|blockquote)[^>]*>|</li>)\s*<br />#', '$1', $s);
+        $s = preg_replace_callback("#\x01(\d+)\x01#", function ($x) use ($kod) { return $kod[(int) $x[1]]; }, $s);
+        return $s;
+    }
+    public static function ozet($m, $n = 160) { $t = preg_replace('#\[quote[^\]]*\].*?\[/quote\]#is', '', (string) $m); $t = preg_replace('#\[/?[a-z\*]+[^\]]*\]#i', '', $t); $t = trim(preg_replace('/\s+/u', ' ', $t)); return mb_strlen($t) > $n ? mb_substr($t, 0, $n - 1) . '…' : $t; }
+
+    /* =========================================================
+     * Veri sorguları
+     * ========================================================= */
+    public static function bolumler() {
+        static $l = null; if ($l !== null) return $l; global $wpdb;
+        $l = $wpdb->get_results("SELECT * FROM " . self::t('bolum') . " ORDER BY sira ASC, id ASC"); return $l ?: array();
+    }
+    public static function bolum($id) { foreach (self::bolumler() as $b) if ((int) $b->id === (int) $id) return $b; return null; }
+    public static function bolum_slug($s) { foreach (self::bolumler() as $b) if ($b->ust && $b->slug === $s) return $b; return null; }
+    public static function konu($id) { global $wpdb; return $wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::t('konu') . " WHERE id=%d", $id)); }
+    public static function mesaj($id) { global $wpdb; return $wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::t('mesaj') . " WHERE id=%d", $id)); }
+    /** konu ve bölüm sayaçlarını yeniden hesapla */
+    public static function say_konu($kid) {
+        global $wpdb; $M = self::t('mesaj');
+        $n = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $M WHERE konu=%d AND durum=1", $kid));
+        $son = $wpdb->get_row($wpdb->prepare("SELECT id, uye, tarih FROM $M WHERE konu=%d AND durum=1 ORDER BY tarih DESC, id DESC LIMIT 1", $kid));
+        $ilk = (int) $wpdb->get_var($wpdb->prepare("SELECT id FROM $M WHERE konu=%d ORDER BY tarih ASC, id ASC LIMIT 1", $kid));
+        $wpdb->update(self::t('konu'), array('cevap' => max(0, $n - 1), 'son_mesaj' => $son ? $son->id : 0, 'son_uye' => $son ? $son->uye : 0, 'son_tarih' => $son ? $son->tarih : self::simdi(), 'ilk_mesaj' => $ilk), array('id' => $kid));
+    }
+    public static function say_bolum($bid) {
+        global $wpdb; $K = self::t('konu'); $M = self::t('mesaj');
+        $kn = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $K WHERE bolum=%d AND durum=1", $bid));
+        $mn = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $M m JOIN $K k ON k.id=m.konu WHERE k.bolum=%d AND k.durum=1 AND m.durum=1", $bid));
+        $son = (int) $wpdb->get_var($wpdb->prepare("SELECT m.id FROM $M m JOIN $K k ON k.id=m.konu WHERE k.bolum=%d AND k.durum=1 AND m.durum=1 ORDER BY m.tarih DESC, m.id DESC LIMIT 1", $bid));
+        $wpdb->update(self::t('bolum'), array('konu_say' => $kn, 'mesaj_say' => $mn, 'son_mesaj' => $son), array('id' => $bid));
+    }
+    public static function say_uye($uid) { global $wpdb; if (!$uid) return; update_user_meta($uid, 'sxf_mesaj', (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM " . self::t('mesaj') . " WHERE uye=%d AND durum=1", $uid))); }
+    public static function istatistik() {
+        $c = get_transient('sxf_ist'); if (is_array($c)) return $c; global $wpdb;
+        $c = array('konu' => (int) $wpdb->get_var("SELECT COUNT(*) FROM " . self::t('konu') . " WHERE durum=1"), 'mesaj' => (int) $wpdb->get_var("SELECT COUNT(*) FROM " . self::t('mesaj') . " WHERE durum=1"),
+            'uye' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->users}"), 'yeni' => (int) $wpdb->get_var("SELECT ID FROM {$wpdb->users} ORDER BY ID DESC LIMIT 1"));
+        set_transient('sxf_ist', $c, 10 * MINUTE_IN_SECONDS); return $c;
+    }
+    /** çevrimiçi: son 10 dakikada forumu açanlar (IP saklanmaz, özet tutulur) */
+    private static function cevrimici() {
+        $l = get_transient('sxf_online'); if (!is_array($l)) $l = array(); $t = time();
+        $k = is_user_logged_in() ? 'u' . get_current_user_id() : 'g' . substr(md5((isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '') . wp_salt('nonce')), 0, 12);
+        $l[$k] = $t; foreach ($l as $a => $z) if ($t - $z > 600) unset($l[$a]);
+        if (count($l) < 5000) set_transient('sxf_online', $l, 900);
+        $u = array(); $g = 0; foreach (array_keys($l) as $a) { if ($a[0] === 'u') $u[] = (int) substr($a, 1); else $g++; }
+        return array($u, $g);
+    }
+
+    /* =========================================================
+     * Yönlendirme
+     * ========================================================= */
+    private function yol() { $p = isset($_SERVER['REQUEST_URI']) ? (string) strtok(wp_unslash($_SERVER['REQUEST_URI']), '?') : ''; $b = trim((string) wp_parse_url(home_url('/'), PHP_URL_PATH), '/'); $p = trim($p, '/'); if ($b !== '' && strpos($p, $b . '/') === 0) $p = substr($p, strlen($b) + 1); return rawurldecode($p); }
+    public function yonlendir() {
+        $y = $this->yol(); if ($y !== self::YOL && strpos($y, self::YOL . '/') !== 0) return;
+        $r = trim(substr($y, strlen(self::YOL)), '/'); $p = $r === '' ? array() : explode('/', $r);
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['sxf_islem'])) $this->islem();
+        $s = max(1, isset($_GET['s']) ? (int) $_GET['s'] : 1);
+        if (!$p) return $this->v_ana();
+        if ($p[0] === 'konu' && isset($p[1]) && preg_match('/^(\d+)/', $p[1], $m)) return $this->v_konu((int) $m[1], $s, $p[1]);
+        if ($p[0] === 'mesaj' && isset($p[1])) return $this->git_mesaj((int) $p[1]);
+        if ($p[0] === 'ara') return $this->v_ara($s);
+        if ($p[0] === 'son-mesajlar') return $this->v_son($s);
+        if ($p[0] === 'uye' && isset($p[1])) return $this->v_uye((int) $p[1]);
+        if ($p[0] === 'duzenle' && isset($p[1])) return $this->v_duzenle((int) $p[1]);
+        $b = self::bolum_slug($p[0]);
+        if ($b && isset($p[1]) && $p[1] === 'yeni-konu') return $this->v_yeni($b);
+        if ($b && !isset($p[1])) return $this->v_bolum($b, $s);
+        $this->v_bos();
+    }
+    private function sayfa($baslik, $aciklama, $kanonik, $html, $ld = null, $noindex = false) {
+        global $wp_query; if ($wp_query) { $wp_query->is_404 = false; $wp_query->is_page = true; } status_header(200);
+        $tam = $baslik . ' | ' . get_bloginfo('name');
+        add_filter('pre_get_document_title', function () use ($tam) { return $tam; }, 99);
+        add_filter('wpseo_title', function () use ($tam) { return $tam; }, 99); add_filter('rank_math/frontend/title', function () use ($tam) { return $tam; }, 99);
+        add_filter('wpseo_canonical', function () use ($kanonik) { return $kanonik; }, 99); add_filter('rank_math/frontend/canonical', function () use ($kanonik) { return $kanonik; }, 99);
+        add_filter('wpseo_metadesc', function () use ($aciklama) { return $aciklama; }, 99); add_filter('rank_math/frontend/description', function () use ($aciklama) { return $aciklama; }, 99);
+        if ($noindex) add_filter('wp_robots', function ($r) { $r['noindex'] = true; $r['follow'] = true; return $r; });
+        remove_action('wp_head', 'rel_canonical');
+        add_action('wp_head', function () use ($aciklama, $kanonik, $baslik, $ld) {
+            if (!defined('WPSEO_VERSION') && !class_exists('RankMath')) echo '<meta name="description" content="' . esc_attr($aciklama) . '">' . "\n" . ($kanonik ? '<link rel="canonical" href="' . esc_url($kanonik) . '">' . "\n" : '') . '<meta property="og:title" content="' . esc_attr($baslik) . '"><meta property="og:description" content="' . esc_attr($aciklama) . '">' . "\n";
+            if ($ld) echo '<script type="application/ld+json">' . wp_json_encode($ld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . '</script>' . "\n";
+            echo '<style id="sxf-css">' . SXF_Gorunum::css() . '</style>';
+        }, 3);
+        get_header();
+        echo '<div class="sxf" id="sxf">' . $html . '</div><script id="sxf-js">' . SXF_Gorunum::js() . '</script>';
+        get_footer(); exit;
+    }
+    private function v_bos() { $this->sayfa('Sayfa bulunamadı', 'Aradığınız forum sayfası bulunamadı.', '', $this->ust(array(array('Bulunamadı', ''))) . '<div class="sxf-kutu sxf-bosluk"><div class="sxf-bos-ik">🔎</div><h1>Aradığınız sayfa bulunamadı</h1><p>Konu silinmiş ya da taşınmış olabilir.</p><a class="sxf-btn" href="' . esc_url(self::url()) . '">Foruma dön</a></div>', null, true); }
+    private function git_mesaj($id) {
+        $m = self::mesaj($id); if (!$m || ($m->durum != 1 && !self::mod())) return $this->v_bos();
+        global $wpdb; $k = self::konu($m->konu); if (!$k) return $this->v_bos();
+        $once = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM " . self::t('mesaj') . " WHERE konu=%d AND durum=1 AND (tarih<%s OR (tarih=%s AND id<%d))", $k->id, $m->tarih, $m->tarih, $m->id));
+        wp_safe_redirect(self::konu_url($k, (int) floor($once / self::MESAJ_SAYFA) + 1) . '#m' . $m->id, 302); exit;
+    }
+
+    /* =========================================================
+     * Ortak parçalar
+     * ========================================================= */
+    private function ust($kirinti, $ara = true) {
+        $u = wp_get_current_user(); $h = '<div class="sxf-ust"><nav class="sxf-kir" aria-label="Sayfa yolu"><a href="' . esc_url(home_url('/')) . '">Ana sayfa</a><span>›</span><a href="' . esc_url(self::url()) . '">Forum</a>';
+        foreach ($kirinti as $k) $h .= '<span>›</span>' . ($k[1] ? '<a href="' . esc_url($k[1]) . '">' . esc_html($k[0]) . '</a>' : '<b>' . esc_html($k[0]) . '</b>');
+        $h .= '</nav><div class="sxf-ust-sag">';
+        if ($ara) $h .= '<form class="sxf-ara" action="' . esc_url(self::url('ara')) . '" method="get" role="search"><input type="search" name="q" placeholder="Forumda ara…" value="' . esc_attr(isset($_GET['q']) ? wp_unslash($_GET['q']) : '') . '" aria-label="Forumda ara"><button aria-label="Ara"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>';
+        $h .= '<a class="sxf-ust-l" href="' . esc_url(self::url('son-mesajlar')) . '">Yeni mesajlar</a>';
+        $h .= $u->ID ? '<a class="sxf-ust-l sxf-ben" href="' . esc_url(self::uye_url($u->ID)) . '">' . self::avatar(self::uye($u->ID), 28) . '<span>' . esc_html(self::uye($u->ID)->ad) . '</span></a>' : '<a class="sxf-btn sxf-btn-k" href="' . esc_url(self::giris_url()) . '">Giriş yap / Üye ol</a>';
+        return $h . '</div></div>' . $this->bildirim();
+    }
+    private function bildirim() {
+        if (empty($_GET['sxf'])) return ''; $k = sanitize_key($_GET['sxf']);
+        $l = array('onay' => array('Mesajınız alındı. Spam önlemi nedeniyle moderatör onayından sonra yayımlanacak.', 'b'), 'silindi' => array('Silindi.', 'i'), 'tasindi' => array('Konu taşındı.', 'i'), 'kaydedildi' => array('Değişiklikler kaydedildi.', 'i'), 'sikayet' => array('Bildiriminiz moderatörlere iletildi. Teşekkürler.', 'i'));
+        return isset($l[$k]) ? '<div class="sxf-uyari ' . $l[$k][1] . '">' . esc_html($l[$k][0]) . '</div>' : '';
+    }
+    private function sayfalama($top, $her, $s, $taban) {
+        $n = (int) ceil($top / $her); if ($n < 2) return '';
+        $u = function ($i) use ($taban) { return $i > 1 ? add_query_arg('s', $i, $taban) : remove_query_arg('s', $taban); };
+        $h = '<nav class="sxf-sayfa" aria-label="Sayfalar"><span class="sxf-sayfa-bilgi">Sayfa ' . $s . ' / ' . $n . '</span>';
+        if ($s > 1) $h .= '<a href="' . esc_url($u($s - 1)) . '" rel="prev">‹</a>';
+        $son = 0; for ($i = 1; $i <= $n; $i++) { if ($i > 2 && $i < $n - 1 && abs($i - $s) > 2) { if ($son !== -1) $h .= '<span class="nokta">…</span>'; $son = -1; continue; } $son = $i; $h .= $i === $s ? '<b>' . $i . '</b>' : '<a href="' . esc_url($u($i)) . '">' . $i . '</a>'; }
+        if ($s < $n) $h .= '<a href="' . esc_url($u($s + 1)) . '" rel="next">›</a>';
+        return $h . '</nav>';
+    }
+    private function son_hucre($mid) {
+        if (!$mid) return '<span class="sxf-yok">Henüz mesaj yok</span>';
+        global $wpdb; $r = $wpdb->get_row($wpdb->prepare("SELECT m.id, m.uye, m.tarih, k.baslik, k.id kid, k.slug FROM " . self::t('mesaj') . " m JOIN " . self::t('konu') . " k ON k.id=m.konu WHERE m.id=%d", $mid));
+        if (!$r) return '<span class="sxf-yok">—</span>'; $u = self::uye($r->uye);
+        return '<div class="sxf-son">' . self::avatar($u, 32) . '<div><a class="sxf-son-k" href="' . esc_url(self::url('mesaj/' . $r->id)) . '" title="' . esc_attr($r->baslik) . '">' . esc_html(mb_strimwidth($r->baslik, 0, 46, '…')) . '</a><small><a href="' . esc_url(self::uye_url($u->id)) . '">' . esc_html($u->ad) . '</a> · ' . esc_html(self::once($r->tarih)) . '</small></div></div>';
+    }
+    private function alt_bilgi() {
+        $i = self::istatistik(); list($on, $misafir) = self::cevrimici(); $yeni = $i['yeni'] ? self::uye($i['yeni']) : null;
+        $adlar = array_slice(array_map(function ($id) { $u = SXF::uye($id); return '<a href="' . esc_url(SXF::uye_url($id)) . '">' . esc_html($u->ad) . '</a>'; }, $on), 0, 40);
+        return '<section class="sxf-kutu sxf-ist"><div class="sxf-ist-bas">📊 Forum istatistikleri</div><div class="sxf-ist-ic"><div class="sxf-ist-sayi"><div><b>' . number_format_i18n($i['konu']) . '</b><span>Konu</span></div><div><b>' . number_format_i18n($i['mesaj']) . '</b><span>Mesaj</span></div><div><b>' . number_format_i18n($i['uye']) . '</b><span>Üye</span></div><div><b>' . (count($on) + $misafir) . '</b><span>Çevrimiçi</span></div></div>' .
+            '<p class="sxf-ist-on"><span class="sxf-yesil"></span>Şu an <b>' . count($on) . '</b> üye ve <b>' . $misafir . '</b> ziyaretçi forumda' . ($adlar ? ': ' . implode(', ', $adlar) : '') . '</p>' . ($yeni && $yeni->var ? '<p class="sxf-ist-on">👋 En yeni üyemiz: <a href="' . esc_url(self::uye_url($yeni->id)) . '">' . esc_html($yeni->ad) . '</a></p>' : '') . '</div></section>';
+    }
+
+    /* =========================================================
+     * Görünümler
+     * ========================================================= */
+    private function v_ana() {
+        global $wpdb; $L = self::bolumler(); $h = $this->ust(array(), true);
+        $h .= '<section class="sxf-hero"><div><span class="sxf-et">Topluluk</span><h1>Forum</h1><p>' . esc_html(self::ayar('aciklama')) . '</p></div><div class="sxf-hero-d">' . (is_user_logged_in() ? '<a class="sxf-btn" href="#sxf-bolumler">✍️ Yeni konu aç</a>' : '<a class="sxf-btn" href="' . esc_url(self::giris_url()) . '">Katıl ve konu aç</a>') . '<a class="sxf-btn sxf-btn-k" href="' . esc_url(self::url('son-mesajlar')) . '">🔥 Son mesajlar</a></div></section>';
+        $h .= '<div id="sxf-bolumler">';
+        foreach ($L as $k) {
+            if ($k->ust) continue; $alt = array_filter($L, function ($b) use ($k) { return (int) $b->ust === (int) $k->id; }); if (!$alt) continue;
+            $h .= '<section class="sxf-kutu sxf-kat" style="--r:' . esc_attr($k->renk ?: '#2563eb') . '"><header class="sxf-kat-bas"><h2><span>' . esc_html($k->ikon) . '</span>' . esc_html($k->ad) . '</h2><div class="sxf-kat-sut"><span>Konu</span><span>Mesaj</span><span>Son mesaj</span></div></header>';
+            foreach ($alt as $b) {
+                $h .= '<div class="sxf-satir"><div class="sxf-ik">' . esc_html($b->ikon ?: '💬') . '</div><div class="sxf-ad"><a href="' . esc_url(self::bolum_url($b)) . '">' . esc_html($b->ad) . '</a>' . ($b->kilitli ? ' <span class="sxf-rozet">yalnızca yönetim</span>' : '') . ($b->aciklama ? '<p>' . esc_html($b->aciklama) . '</p>' : '') . '</div><div class="sxf-sayi"><b>' . number_format_i18n($b->konu_say) . '</b><span>konu</span></div><div class="sxf-sayi"><b>' . number_format_i18n($b->mesaj_say) . '</b><span>mesaj</span></div><div class="sxf-sonh">' . $this->son_hucre($b->son_mesaj) . '</div></div>';
+            }
+            $h .= '</section>';
+        }
+        $h .= '</div>';
+        // son konular
+        $son = $wpdb->get_results("SELECT * FROM " . self::t('konu') . " WHERE durum=1 ORDER BY son_tarih DESC LIMIT 8");
+        if ($son) { $h .= '<section class="sxf-kutu sxf-kat" style="--r:#0ea5e9"><header class="sxf-kat-bas"><h2><span>🔥</span>Son hareketli konular</h2></header>'; foreach ($son as $k) $h .= $this->konu_satir($k, true); $h .= '</section>'; }
+        $h .= $this->alt_bilgi();
+        $this->sayfa('Forum', self::ayar('aciklama'), self::url(), $h, array('@context' => 'https://schema.org', '@type' => 'CollectionPage', 'name' => 'Forum', 'url' => self::url(), 'description' => self::ayar('aciklama')));
+    }
+    private function konu_satir($k, $bolum_goster = false) {
+        $u = self::uye($k->uye); $n = (int) ceil(($k->cevap + 1) / self::MESAJ_SAYFA); $yeni = time() - strtotime($k->son_tarih . ' UTC') < 86400;
+        $ik = $k->sabit ? '📌' : ($k->kilitli ? '🔒' : ($k->cevap >= 20 ? '🔥' : '💬'));
+        $sl = ''; if ($n > 1) { $sl = '<span class="sxf-ks">'; for ($i = 1; $i <= $n; $i++) { if ($n > 5 && $i > 3 && $i < $n) { if ($i === 4) $sl .= '<i>…</i>'; continue; } $sl .= '<a href="' . esc_url(self::konu_url($k, $i)) . '">' . $i . '</a>'; } $sl .= '</span>'; }
+        $b = $bolum_goster ? self::bolum($k->bolum) : null;
+        return '<div class="sxf-satir sxf-konu' . ($k->sabit ? ' sabit' : '') . ($k->durum != 1 ? ' bekle' : '') . '"><div class="sxf-ik k">' . $ik . '</div><div class="sxf-ad">' . ($k->sabit ? '<span class="sxf-rozet s">Sabit</span> ' : '') . ($k->durum != 1 ? '<span class="sxf-rozet b">Onay bekliyor</span> ' : '') . '<a href="' . esc_url(self::konu_url($k)) . '">' . esc_html($k->baslik) . '</a>' . ($yeni ? ' <span class="sxf-rozet y">yeni</span>' : '') . '<p>' . esc_html($u->ad) . ' · ' . esc_html(self::once($k->tarih)) . ($b ? ' · <a href="' . esc_url(self::bolum_url($b)) . '">' . esc_html($b->ad) . '</a>' : '') . $sl . '</p></div><div class="sxf-sayi"><b>' . number_format_i18n($k->cevap) . '</b><span>cevap</span></div><div class="sxf-sayi"><b>' . number_format_i18n($k->goruntu) . '</b><span>görüntülenme</span></div><div class="sxf-sonh">' . $this->son_hucre($k->son_mesaj) . '</div></div>';
+    }
+    private function v_bolum($b, $s) {
+        global $wpdb; $K = self::t('konu'); $mod = self::mod();
+        $kosul = $mod ? 'durum>=0' : 'durum=1';
+        $top = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $K WHERE bolum=%d AND $kosul", $b->id));
+        $l = $wpdb->get_results($wpdb->prepare("SELECT * FROM $K WHERE bolum=%d AND $kosul ORDER BY sabit DESC, son_tarih DESC LIMIT %d OFFSET %d", $b->id, self::KONU_SAYFA, ($s - 1) * self::KONU_SAYFA));
+        $kat = self::bolum($b->ust); $acabilir = is_user_logged_in() && (!$b->kilitli || $mod);
+        $h = $this->ust(array(array($kat ? $kat->ad : '', ''), array($b->ad, '')));
+        $h .= '<section class="sxf-bb"><div class="sxf-bb-ik">' . esc_html($b->ikon ?: '💬') . '</div><div><h1>' . esc_html($b->ad) . '</h1>' . ($b->aciklama ? '<p>' . esc_html($b->aciklama) . '</p>' : '') . '<small>' . number_format_i18n($b->konu_say) . ' konu · ' . number_format_i18n($b->mesaj_say) . ' mesaj</small></div><div class="sxf-bb-d">' . ($acabilir ? '<a class="sxf-btn" href="' . esc_url(self::url($b->slug . '/yeni-konu')) . '">✍️ Yeni konu aç</a>' : (!is_user_logged_in() ? '<a class="sxf-btn" href="' . esc_url(self::giris_url()) . '">Konu açmak için giriş yapın</a>' : '')) . '</div></section>';
+        $taban = self::bolum_url($b); $h .= $this->sayfalama($top, self::KONU_SAYFA, $s, $taban);
+        $h .= '<section class="sxf-kutu sxf-kat" style="--r:' . esc_attr($kat && $kat->renk ? $kat->renk : '#2563eb') . '"><header class="sxf-kat-bas"><h2>Konular</h2><div class="sxf-kat-sut"><span>Cevap</span><span>Görüntü</span><span>Son mesaj</span></div></header>';
+        if (!$l) $h .= '<div class="sxf-bosluk"><div class="sxf-bos-ik">🌱</div><p>Bu bölümde henüz konu yok. İlk konuyu siz açın!</p></div>';
+        $sabit = false; foreach ($l as $k) { if ($sabit && !$k->sabit) $h .= '<div class="sxf-ayrac">Konular</div>'; $sabit = (bool) $k->sabit; $h .= $this->konu_satir($k); }
+        $h .= '</section>' . $this->sayfalama($top, self::KONU_SAYFA, $s, $taban);
+        $this->sayfa($b->ad . ($s > 1 ? ' – Sayfa ' . $s : '') . ' – Forum', $b->aciklama ?: ($b->ad . ' hakkında sorular, deneyimler ve paylaşımlar.'), $s > 1 ? add_query_arg('s', $s, $taban) : $taban, $h);
+    }
+    private function v_konu($id, $s, $parca) {
+        global $wpdb; $k = self::konu($id); $mod = self::mod(); $uid = get_current_user_id();
+        if (!$k || $k->durum < 0 || ($k->durum == 0 && !$mod && (int) $k->uye !== $uid)) return $this->v_bos();
+        if ($parca !== $k->id . '-' . $k->slug) { wp_safe_redirect(self::konu_url($k, $s), 301); exit; }
+        $b = self::bolum($k->bolum); $kat = $b ? self::bolum($b->ust) : null; $M = self::t('mesaj');
+        if (empty($_COOKIE['sxf_g_' . $k->id])) { $wpdb->query($wpdb->prepare("UPDATE " . self::t('konu') . " SET goruntu=goruntu+1 WHERE id=%d", $k->id)); setcookie('sxf_g_' . $k->id, '1', time() + 3600, COOKIEPATH ?: '/', COOKIE_DOMAIN); $k->goruntu++; }
+        $kosul = $mod ? 'durum>=0' : ($uid ? $wpdb->prepare('(durum=1 OR (durum=0 AND uye=%d))', $uid) : 'durum=1');
+        $top = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $M WHERE konu=%d AND $kosul", $k->id));
+        $n = max(1, (int) ceil($top / self::MESAJ_SAYFA)); if ($s > $n) $s = $n;
+        $l = $wpdb->get_results($wpdb->prepare("SELECT * FROM $M WHERE konu=%d AND $kosul ORDER BY tarih ASC, id ASC LIMIT %d OFFSET %d", $k->id, self::MESAJ_SAYFA, ($s - 1) * self::MESAJ_SAYFA));
+        $benim = array(); if ($uid && $l) { $ids = implode(',', array_map('intval', wp_list_pluck($l, 'id'))); $benim = array_map('intval', $wpdb->get_col($wpdb->prepare("SELECT mesaj FROM " . self::t('begeni') . " WHERE uye=%d AND mesaj IN ($ids)", $uid))); }
+        $taban = self::konu_url($k);
+        $h = $this->ust(array(array($kat ? $kat->ad : '', ''), array($b ? $b->ad : '', $b ? self::bolum_url($b) : ''), array(mb_strimwidth($k->baslik, 0, 60, '…'), '')));
+        $h .= '<section class="sxf-kb"><div><h1>' . ($k->sabit ? '<span class="sxf-rozet s">Sabit</span> ' : '') . ($k->kilitli ? '<span class="sxf-rozet k">🔒 Kilitli</span> ' : '') . esc_html($k->baslik) . '</h1><small>' . esc_html(self::uye($k->uye)->ad) . ' başlattı · ' . esc_html(self::tam_tarih($k->tarih)) . ' · ' . number_format_i18n($k->cevap) . ' cevap · ' . number_format_i18n($k->goruntu) . ' görüntülenme</small></div><div class="sxf-bb-d">' . ($uid && (!$k->kilitli || $mod) ? '<a class="sxf-btn" href="#sxf-cevap">↩ Cevap yaz</a>' : '') . '</div></section>';
+        if ($mod) $h .= $this->mod_cubuk($k);
+        $h .= $this->sayfalama($top, self::MESAJ_SAYFA, $s, $taban);
+        $sira = ($s - 1) * self::MESAJ_SAYFA;
+        foreach ($l as $m) $h .= $this->mesaj_html($m, $k, ++$sira, in_array((int) $m->id, $benim, true));
+        $h .= $this->sayfalama($top, self::MESAJ_SAYFA, $s, $taban);
+        if ($k->kilitli && !$mod) $h .= '<div class="sxf-kutu sxf-bosluk"><p>🔒 Bu konu kilitlendi; yeni cevap yazılamaz.</p></div>';
+        elseif (!$uid) $h .= '<div class="sxf-kutu sxf-bosluk sxf-katil"><div class="sxf-bos-ik">💬</div><h3>Tartışmaya katılın</h3><p>Cevap yazmak için giriş yapın ya da ücretsiz üye olun.</p><a class="sxf-btn" href="' . esc_url(self::giris_url()) . '">Giriş yap / Üye ol</a></div>';
+        else $h .= '<section class="sxf-kutu sxf-yaz" id="sxf-cevap"><h3>↩ Cevap yaz</h3>' . $this->editor('cevap', '', array('konu' => $k->id)) . '</section>';
+        // benzer konular
+        $bz = $wpdb->get_results($wpdb->prepare("SELECT * FROM " . self::t('konu') . " WHERE bolum=%d AND durum=1 AND id<>%d ORDER BY son_tarih DESC LIMIT 5", $k->bolum, $k->id));
+        if ($bz) { $h .= '<section class="sxf-kutu sxf-kat" style="--r:#64748b"><header class="sxf-kat-bas"><h2>Bu bölümdeki diğer konular</h2></header>'; foreach ($bz as $x) $h .= $this->konu_satir($x); $h .= '</section>'; }
+        $ilk = $l ? $l[0] : self::mesaj($k->ilk_mesaj); $ac = $ilk ? self::ozet($ilk->icerik, 155) : $k->baslik;
+        $ld = array('@context' => 'https://schema.org', '@type' => 'DiscussionForumPosting', 'headline' => $k->baslik, 'url' => $taban, 'datePublished' => gmdate('c', strtotime($k->tarih . ' UTC')), 'author' => array('@type' => 'Person', 'name' => self::uye($k->uye)->ad, 'url' => self::uye_url($k->uye)), 'text' => $ilk ? self::ozet($ilk->icerik, 500) : '', 'interactionStatistic' => array(array('@type' => 'InteractionCounter', 'interactionType' => 'https://schema.org/CommentAction', 'userInteractionCount' => (int) $k->cevap), array('@type' => 'InteractionCounter', 'interactionType' => 'https://schema.org/ViewAction', 'userInteractionCount' => (int) $k->goruntu)));
+        $this->sayfa($k->baslik . ($s > 1 ? ' – Sayfa ' . $s : ''), $ac, $s > 1 ? add_query_arg('s', $s, $taban) : $taban, $h, $ld, $k->durum != 1);
+    }
+    private function mod_cubuk($k) {
+        $opt = ''; foreach (self::bolumler() as $b) if ($b->ust) $opt .= '<option value="' . (int) $b->id . '"' . selected($b->id, $k->bolum, false) . '>' . esc_html($b->ad) . '</option>';
+        $f = function ($islem, $etiket, $ek = '', $onay = '') use ($k) { return '<form method="post" class="sxf-satirici"' . ($onay ? ' data-onay="' . esc_attr($onay) . '"' : '') . '>' . wp_nonce_field('sxf_mod', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="' . $islem . '"><input type="hidden" name="konu" value="' . (int) $k->id . '">' . $ek . '<button class="sxf-mbtn">' . $etiket . '</button></form>'; };
+        return '<div class="sxf-mod"><span>🛡️ Moderasyon</span>' . ($k->durum == 0 ? $f('konu_onay', '✓ Konuyu onayla') : '') . $f('sabitle', $k->sabit ? 'Sabitlemeyi kaldır' : '📌 Sabitle') . $f('kilitle', $k->kilitli ? '🔓 Kilidi aç' : '🔒 Kilitle') . $f('tasi', 'Taşı', '<select name="bolum">' . $opt . '</select>') . $f('konu_sil', '🗑 Konuyu sil', '', 'Konu ve tüm mesajları silinsin mi?') . '</div>';
+    }
+    private function mesaj_html($m, $k, $no, $begendim) {
+        $u = self::uye($m->uye); $r = self::rutbe($u); $uid = get_current_user_id(); $mod = self::mod(); $kendi = $uid && (int) $m->uye === $uid;
+        $h = '<article class="sxf-mesaj' . ($m->durum != 1 ? ' bekle' : '') . '" id="m' . (int) $m->id . '"><aside class="sxf-yazar">' . self::avatar($u, 64) . '<div class="sxf-yazar-ic"><a class="sxf-yazar-ad" href="' . esc_url(self::uye_url($u->id)) . '">' . esc_html($u->ad) . '</a><span class="sxf-rutbe r-' . $r[1] . '">' . esc_html($r[0]) . '</span>' . ($u->unvan ? '<span class="sxf-unvan">' . esc_html($u->unvan) . '</span>' : '') . '<dl><div><dt>Mesaj</dt><dd>' . number_format_i18n($u->mesaj) . '</dd></div>' . ($u->kayit ? '<div><dt>Katılım</dt><dd>' . esc_html(wp_date('M Y', strtotime($u->kayit . ' UTC'))) . '</dd></div>' : '') . '</dl></div></aside>';
+        $h .= '<div class="sxf-govde"><header class="sxf-mbas"><time datetime="' . esc_attr(gmdate('c', strtotime($m->tarih . ' UTC'))) . '" title="' . esc_attr(self::tam_tarih($m->tarih)) . '">' . esc_html(self::once($m->tarih)) . '</time>' . ($m->durum != 1 ? '<span class="sxf-rozet b">Onay bekliyor</span>' : '') . '<a class="sxf-no" href="' . esc_url(self::url('mesaj/' . $m->id)) . '" data-kopya title="Bağlantıyı kopyala">#' . $no . '</a></header>';
+        $h .= '<div class="sxf-icerik">' . self::bicim($m->icerik) . '</div>';
+        if ($m->duzenleyen) $h .= '<p class="sxf-duz">✎ ' . esc_html(self::uye($m->duzenleyen)->ad) . ' tarafından ' . esc_html(self::once($m->duzenleme)) . ' düzenlendi</p>';
+        if ($u->imza) $h .= '<div class="sxf-imza">' . self::bicim($u->imza) . '</div>';
+        $h .= '<footer class="sxf-malt"><button type="button" class="sxf-begen' . ($begendim ? ' on' : '') . '" data-begen="' . (int) $m->id . '"' . (!$uid || $kendi ? ' disabled' : '') . ' title="' . ($kendi ? 'Kendi mesajınızı beğenemezsiniz' : 'Beğen') . '">👍 <span>' . (int) $m->begeni . '</span></button><div class="sxf-malt-sag">';
+        if ($uid && (!$k->kilitli || $mod)) $h .= '<button type="button" class="sxf-l" data-alinti="' . (int) $m->id . '" data-ad="' . esc_attr($u->ad) . '">❝ Alıntıla</button>';
+        if ($kendi || $mod) $h .= '<a class="sxf-l" href="' . esc_url(self::url('duzenle/' . $m->id)) . '">✎ Düzenle</a>';
+        if ($mod) { if ($m->durum == 0) $h .= '<form method="post" class="sxf-satirici">' . wp_nonce_field('sxf_mod', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="mesaj_onay"><input type="hidden" name="mesaj" value="' . (int) $m->id . '"><button class="sxf-l ok">✓ Onayla</button></form>'; if ((int) $m->id !== (int) $k->ilk_mesaj) $h .= '<form method="post" class="sxf-satirici" data-onay="Mesaj silinsin mi?">' . wp_nonce_field('sxf_mod', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="mesaj_sil"><input type="hidden" name="mesaj" value="' . (int) $m->id . '"><button class="sxf-l sil">🗑 Sil</button></form>'; }
+        if ($uid && !$kendi) $h .= '<button type="button" class="sxf-l" data-sikayet="' . (int) $m->id . '">⚑ Bildir</button>';
+        $h .= '</div></footer><textarea hidden class="sxf-ham" data-ham="' . (int) $m->id . '">' . esc_textarea($m->icerik) . '</textarea></div></article>';
+        return $h;
+    }
+    /** imzalı zaman damgası: formun en az birkaç saniye açık kalmasını şart koşar (bot önlemi) */
+    private static function damga() { $t = time(); return $t . '.' . substr(hash_hmac('sha256', (string) $t, wp_salt('nonce')), 0, 16); }
+    private static function damga_ok($d) { $p = explode('.', (string) $d); if (count($p) !== 2 || !hash_equals(substr(hash_hmac('sha256', $p[0], wp_salt('nonce')), 0, 16), $p[1])) return false; $f = time() - (int) $p[0]; return $f >= 3 && $f < 86400; }
+    private function editor($islem, $deger, $gizli = array(), $baslik = null) {
+        $h = '<form method="post" class="sxf-form" data-editor>' . wp_nonce_field('sxf_yaz', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="' . esc_attr($islem) . '"><input type="hidden" name="sxf_d" value="' . esc_attr(self::damga()) . '">';
+        foreach ($gizli as $k => $v) $h .= '<input type="hidden" name="' . esc_attr($k) . '" value="' . esc_attr($v) . '">';
+        $h .= '<div class="sxf-hp" aria-hidden="true"><label>Web siteniz<input type="text" name="web_adresi" tabindex="-1" autocomplete="off"></label></div>';
+        if ($baslik !== null) $h .= '<label class="sxf-bas-l"><span>Konu başlığı</span><input type="text" name="baslik" maxlength="150" required minlength="5" value="' . esc_attr($baslik) . '" placeholder="Konuyu kısaca ve açıkça anlatan bir başlık"></label>';
+        $h .= '<div class="sxf-ed"><div class="sxf-arac" role="toolbar">' .
+            '<button type="button" data-t="b" title="Kalın"><b>B</b></button><button type="button" data-t="i" title="İtalik"><i>I</i></button><button type="button" data-t="u" title="Altı çizili"><u>U</u></button><button type="button" data-t="s" title="Üstü çizili"><s>S</s></button><span class="ay"></span>' .
+            '<button type="button" data-t="url" title="Bağlantı">🔗</button><button type="button" data-t="img" title="Resim (bağlantı)">🖼️</button><button type="button" data-t="quote" title="Alıntı">❝</button><button type="button" data-t="code" title="Kod">&lt;/&gt;</button><button type="button" data-t="list" title="Liste">☰</button><span class="ay"></span>' .
+            '<button type="button" data-emo title="İfade">😊</button><div class="sxf-emo" hidden>' . implode('', array_map(function ($e) { return '<button type="button">' . $e . '</button>'; }, array('😊', '😂', '🙂', '😉', '😍', '🤔', '😢', '😮', '😎', '🙏', '👍', '👎', '👏', '💪', '🎉', '❤️', '✅', '❌', '📚', '📝', '💡', '⚠️'))) . '</div>' .
+            '<span class="sxf-arac-sag"><button type="button" class="sxf-sek on" data-sek="yaz">Yaz</button><button type="button" class="sxf-sek" data-sek="onizle">Önizle</button></span></div>' .
+            '<textarea name="icerik" rows="9" required minlength="2" maxlength="20000" placeholder="Mesajınızı yazın… Saygılı bir dil kullanın; kişisel bilgilerinizi paylaşmayın.">' . esc_textarea($deger) . '</textarea><div class="sxf-onizle sxf-icerik" hidden></div></div>';
+        return $h . '<div class="sxf-form-alt"><small>Biçimlendirme için araç çubuğunu kullanın. Bağlantılar “nofollow” olarak eklenir.</small><button class="sxf-btn" type="submit">' . ($islem === 'yeni_konu' ? 'Konuyu aç' : ($islem === 'duzenle' ? 'Kaydet' : 'Cevabı gönder')) . '</button></div></form>';
+    }
+    private function v_yeni($b) {
+        if (!is_user_logged_in()) { wp_safe_redirect(self::giris_url()); exit; }
+        if ($b->kilitli && !self::mod()) return $this->v_bos();
+        $kat = self::bolum($b->ust); $h = $this->ust(array(array($kat ? $kat->ad : '', ''), array($b->ad, self::bolum_url($b)), array('Yeni konu', '')), false);
+        $h .= '<section class="sxf-kutu sxf-yaz"><h1>✍️ Yeni konu: ' . esc_html($b->ad) . '</h1><ul class="sxf-ipucu"><li>Başlık konuyu net anlatsın; “Yardım!” gibi başlıklar yerine sorunuzu yazın.</li><li>Aynı konuyu birden fazla bölümde açmayın; önce aramayı deneyin.</li><li>Öğrenci adı, T.C. kimlik no, telefon gibi kişisel bilgileri paylaşmayın.</li></ul>' . $this->editor('yeni_konu', isset($_POST['icerik']) ? wp_unslash($_POST['icerik']) : '', array('bolum' => $b->id), isset($_POST['baslik']) ? wp_unslash($_POST['baslik']) : '') . '</section>';
+        $this->sayfa('Yeni konu – ' . $b->ad, 'Yeni konu aç', '', $h, null, true);
+    }
+    private function v_duzenle($id) {
+        $m = self::mesaj($id); $uid = get_current_user_id(); if (!$m || !$uid || ((int) $m->uye !== $uid && !self::mod())) return $this->v_bos();
+        $k = self::konu($m->konu); $ilk = (int) $k->ilk_mesaj === (int) $m->id; $b = self::bolum($k->bolum);
+        $h = $this->ust(array(array($b ? $b->ad : '', $b ? self::bolum_url($b) : ''), array(mb_strimwidth($k->baslik, 0, 50, '…'), self::konu_url($k)), array('Düzenle', '')), false);
+        $h .= '<section class="sxf-kutu sxf-yaz"><h1>✎ Mesajı düzenle</h1>' . $this->editor('duzenle', $m->icerik, array('mesaj' => $m->id), $ilk ? $k->baslik : null) . '</section>';
+        $this->sayfa('Mesajı düzenle', 'Mesajı düzenle', '', $h, null, true);
+    }
+    private function v_ara($s) {
+        global $wpdb; $q = trim(sanitize_text_field(isset($_GET['q']) ? wp_unslash($_GET['q']) : '')); $h = $this->ust(array(array('Arama', '')));
+        $h .= '<section class="sxf-bb"><div class="sxf-bb-ik">🔎</div><div><h1>' . ($q !== '' ? '“' . esc_html($q) . '” için sonuçlar' : 'Forumda ara') . '</h1></div></section>';
+        if (mb_strlen($q) >= 2) {
+            $like = '%' . $wpdb->esc_like($q) . '%'; $K = self::t('konu'); $M = self::t('mesaj');
+            $top = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(DISTINCT k.id) FROM $K k JOIN $M m ON m.konu=k.id AND m.durum=1 WHERE k.durum=1 AND (k.baslik LIKE %s OR m.icerik LIKE %s)", $like, $like));
+            $l = $wpdb->get_results($wpdb->prepare("SELECT DISTINCT k.* FROM $K k JOIN $M m ON m.konu=k.id AND m.durum=1 WHERE k.durum=1 AND (k.baslik LIKE %s OR m.icerik LIKE %s) ORDER BY (k.baslik LIKE %s) DESC, k.son_tarih DESC LIMIT %d OFFSET %d", $like, $like, $like, self::KONU_SAYFA, ($s - 1) * self::KONU_SAYFA));
+            $taban = add_query_arg('q', rawurlencode($q), self::url('ara'));
+            $h .= '<p class="sxf-sonuc-say">' . number_format_i18n($top) . ' konu bulundu.</p>' . '<section class="sxf-kutu sxf-kat" style="--r:#2563eb">';
+            foreach ($l as $k) $h .= $this->konu_satir($k, true);
+            if (!$l) $h .= '<div class="sxf-bosluk"><p>Sonuç bulunamadı. Farklı kelimelerle deneyin ya da yeni bir konu açın.</p></div>';
+            $h .= '</section>' . $this->sayfalama($top, self::KONU_SAYFA, $s, $taban);
+        }
+        $this->sayfa($q ? 'Forumda ara: ' . $q : 'Forumda ara', 'Forum konularında arama', self::url('ara'), $h, null, true);
+    }
+    private function v_son($s) {
+        global $wpdb; $K = self::t('konu'); $top = min(200, (int) $wpdb->get_var("SELECT COUNT(*) FROM $K WHERE durum=1"));
+        $l = $wpdb->get_results($wpdb->prepare("SELECT * FROM $K WHERE durum=1 ORDER BY son_tarih DESC LIMIT %d OFFSET %d", self::KONU_SAYFA, ($s - 1) * self::KONU_SAYFA));
+        $h = $this->ust(array(array('Son mesajlar', ''))) . '<section class="sxf-bb"><div class="sxf-bb-ik">🔥</div><div><h1>Son mesajlar</h1><p>Forumda en son cevap yazılan konular</p></div></section><section class="sxf-kutu sxf-kat" style="--r:#ea580c"><header class="sxf-kat-bas"><h2>Konular</h2><div class="sxf-kat-sut"><span>Cevap</span><span>Görüntü</span><span>Son mesaj</span></div></header>';
+        foreach ($l as $k) $h .= $this->konu_satir($k, true); if (!$l) $h .= '<div class="sxf-bosluk"><p>Henüz konu açılmadı.</p></div>';
+        $h .= '</section>' . $this->sayfalama($top, self::KONU_SAYFA, $s, self::url('son-mesajlar'));
+        $this->sayfa('Son mesajlar – Forum', 'Forumda en son cevap yazılan konular.', self::url('son-mesajlar'), $h, null, $s > 1);
+    }
+    private function v_uye($id) {
+        global $wpdb; $u = self::uye($id); if (!$u->var) return $this->v_bos(); $r = self::rutbe($u); $ben = get_current_user_id() === $u->id;
+        $konular = $wpdb->get_results($wpdb->prepare("SELECT * FROM " . self::t('konu') . " WHERE uye=%d AND durum=1 ORDER BY tarih DESC LIMIT 10", $id));
+        $mesajlar = $wpdb->get_results($wpdb->prepare("SELECT m.*, k.baslik, k.slug FROM " . self::t('mesaj') . " m JOIN " . self::t('konu') . " k ON k.id=m.konu WHERE m.uye=%d AND m.durum=1 AND k.durum=1 ORDER BY m.tarih DESC LIMIT 10", $id));
+        $begeni = (int) $wpdb->get_var($wpdb->prepare("SELECT SUM(begeni) FROM " . self::t('mesaj') . " WHERE uye=%d AND durum=1", $id));
+        $h = $this->ust(array(array('Üyeler', ''), array($u->ad, '')));
+        $h .= '<section class="sxf-kutu sxf-profil">' . self::avatar($u, 96) . '<div><h1>' . esc_html($u->ad) . '</h1><span class="sxf-rutbe r-' . $r[1] . '">' . esc_html($r[0]) . '</span>' . ($u->unvan ? ' <span class="sxf-unvan">' . esc_html($u->unvan) . '</span>' : '') . '<div class="sxf-ist-sayi"><div><b>' . number_format_i18n($u->mesaj) . '</b><span>Mesaj</span></div><div><b>' . number_format_i18n(count($konular)) . ($wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM " . self::t('konu') . " WHERE uye=%d AND durum=1", $id)) > 10 ? '+' : '') . '</b><span>Konu</span></div><div><b>' . number_format_i18n($begeni) . '</b><span>Beğeni</span></div><div><b>' . esc_html($u->kayit ? wp_date('d.m.Y', strtotime($u->kayit . ' UTC')) : '—') . '</b><span>Katılım</span></div></div></div></section>';
+        if ($ben) $h .= '<section class="sxf-kutu sxf-yaz"><h3>Profil ayarları</h3><form method="post" class="sxf-form">' . wp_nonce_field('sxf_yaz', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="profil"><label class="sxf-bas-l"><span>Unvan / branş (ör. Matematik Öğretmeni)</span><input name="unvan" maxlength="40" value="' . esc_attr($u->unvan) . '"></label><label class="sxf-bas-l"><span>İmza (mesajlarınızın altında görünür, en fazla 200 karakter)</span><textarea name="imza" rows="2" maxlength="200">' . esc_textarea($u->imza) . '</textarea></label><div class="sxf-form-alt"><span></span><button class="sxf-btn">Kaydet</button></div></form></section>';
+        $h .= '<div class="sxf-iki"><section class="sxf-kutu sxf-kat" style="--r:#2563eb"><header class="sxf-kat-bas"><h2>Açtığı konular</h2></header>' . ($konular ? implode('', array_map(function ($k) { return '<a class="sxf-liste-s" href="' . esc_url(SXF::konu_url($k)) . '"><b>' . esc_html($k->baslik) . '</b><small>' . esc_html(SXF::once($k->tarih)) . ' · ' . (int) $k->cevap . ' cevap</small></a>'; }, $konular)) : '<div class="sxf-bosluk"><p>Henüz konu açmadı.</p></div>') . '</section>';
+        $h .= '<section class="sxf-kutu sxf-kat" style="--r:#0f766e"><header class="sxf-kat-bas"><h2>Son mesajları</h2></header>' . ($mesajlar ? implode('', array_map(function ($m) { return '<a class="sxf-liste-s" href="' . esc_url(SXF::url('mesaj/' . $m->id)) . '"><b>' . esc_html($m->baslik) . '</b><small>' . esc_html(SXF::ozet($m->icerik, 90)) . ' · ' . esc_html(SXF::once($m->tarih)) . '</small></a>'; }, $mesajlar)) : '<div class="sxf-bosluk"><p>Henüz mesaj yazmadı.</p></div>') . '</section></div>';
+        $this->sayfa($u->ad . ' – Üye profili', $u->ad . ' adlı üyenin forum profili, konuları ve mesajları.', self::uye_url($id), $h, null, $u->mesaj < 3);
+    }
+
+    /* =========================================================
+     * İşlemler (POST)
+     * ========================================================= */
+    private function hata($m) {
+        if (!empty($_POST['sxf_ajax'])) wp_send_json_error($m);
+        $this->sayfa('Hata', 'Hata', '', $this->ust(array(array('Hata', '')), false) . '<div class="sxf-kutu sxf-bosluk"><div class="sxf-bos-ik">⚠️</div><h1>İşlem yapılamadı</h1><p>' . esc_html($m) . '</p><button class="sxf-btn" onclick="history.back()">← Geri dön</button></div>', null, true);
+    }
+    private function islem() {
+        $is = sanitize_key($_POST['sxf_islem']); $uid = get_current_user_id();
+        if (!$uid) $this->hata('Bu işlem için giriş yapmalısınız.');
+        if ($is === 'onizle') { check_ajax_referer('sxf_yaz', '_sxf'); wp_send_json_success(self::bicim(wp_unslash(isset($_POST['icerik']) ? $_POST['icerik'] : ''))); }
+        if ($is === 'begen') return $this->begen();
+        if ($is === 'sikayet') return $this->sikayet();
+        if (in_array($is, array('yeni_konu', 'cevap', 'duzenle', 'profil'), true)) { if (!wp_verify_nonce(isset($_POST['_sxf']) ? $_POST['_sxf'] : '', 'sxf_yaz')) $this->hata('Oturum süresi doldu. Sayfayı yenileyip tekrar deneyin.'); }
+        else { if (!self::mod() || !wp_verify_nonce(isset($_POST['_sxf']) ? $_POST['_sxf'] : '', 'sxf_mod')) $this->hata('Bu işlem için yetkiniz yok.'); return $this->mod_islem($is); }
+        if ($is === 'profil') { update_user_meta($uid, 'sxf_unvan', mb_substr(sanitize_text_field(wp_unslash($_POST['unvan'] ?? '')), 0, 40)); update_user_meta($uid, 'sxf_imza', mb_substr(sanitize_textarea_field(wp_unslash($_POST['imza'] ?? '')), 0, 200)); wp_safe_redirect(add_query_arg('sxf', 'kaydedildi', self::uye_url($uid))); exit; }
+        $icerik = trim(str_replace("\r", '', wp_unslash(isset($_POST['icerik']) ? (string) $_POST['icerik'] : '')));
+        $icerik = wp_check_invalid_utf8(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', $icerik));
+        if ($is !== 'duzenle') $this->spam_kontrol($icerik);
+        if (mb_strlen($icerik) < 2) $this->hata('Mesaj çok kısa.'); if (mb_strlen($icerik) > 20000) $this->hata('Mesaj çok uzun (en fazla 20.000 karakter).');
+        global $wpdb; $simdi = self::simdi(); $onay = $this->onay_gerekli($icerik) ? 0 : 1;
+        if ($is === 'yeni_konu') {
+            $b = self::bolum((int) $_POST['bolum']); if (!$b || !$b->ust || ($b->kilitli && !self::mod())) $this->hata('Bölüm bulunamadı.');
+            $baslik = trim(preg_replace('/\s+/u', ' ', sanitize_text_field(wp_unslash($_POST['baslik'] ?? ''))));
+            if (mb_strlen($baslik) < 5) $this->hata('Başlık en az 5 karakter olmalı.'); if (mb_strlen($baslik) > 150) $baslik = mb_substr($baslik, 0, 150);
+            if (preg_match('/^[^a-zçğıöşü]*$/u', $baslik) && mb_strlen($baslik) > 12) $baslik = mb_convert_case(mb_strtolower($baslik, 'UTF-8'), MB_CASE_TITLE, 'UTF-8'); // tamamı büyük harf başlık
+            $saat = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM " . self::t('konu') . " WHERE uye=%d AND tarih>%s", $uid, gmdate('Y-m-d H:i:s', time() - 3600)));
+            if ($saat >= (int) self::ayar('saatlik_konu') && !self::mod()) $this->hata('Bir saat içinde açabileceğiniz konu sınırına ulaştınız. Biraz sonra tekrar deneyin.');
+            $wpdb->insert(self::t('konu'), array('bolum' => $b->id, 'baslik' => $baslik, 'slug' => self::slug($baslik), 'uye' => $uid, 'tarih' => $simdi, 'son_tarih' => $simdi, 'son_uye' => $uid, 'durum' => $onay));
+            $kid = $wpdb->insert_id; if (!$kid) $this->hata('Konu kaydedilemedi.');
+            $wpdb->insert(self::t('mesaj'), array('konu' => $kid, 'bolum' => $b->id, 'uye' => $uid, 'icerik' => $icerik, 'tarih' => $simdi, 'durum' => $onay, 'iz' => $this->iz()));
+            self::say_konu($kid); self::say_bolum($b->id); self::say_uye($uid); delete_transient('sxf_ist'); set_transient('sxf_son_' . $uid, time(), 600);
+            if (!$onay) $this->bildir_mod('Onay bekleyen yeni konu: ' . $baslik);
+            wp_safe_redirect($onay ? self::konu_url(self::konu($kid)) : add_query_arg('sxf', 'onay', self::bolum_url($b))); exit;
+        }
+        if ($is === 'cevap') {
+            $k = self::konu((int) $_POST['konu']); if (!$k || $k->durum != 1) $this->hata('Konu bulunamadı.'); if ($k->kilitli && !self::mod()) $this->hata('Bu konu kilitli.');
+            $wpdb->insert(self::t('mesaj'), array('konu' => $k->id, 'bolum' => $k->bolum, 'uye' => $uid, 'icerik' => $icerik, 'tarih' => $simdi, 'durum' => $onay, 'iz' => $this->iz()));
+            $mid = $wpdb->insert_id; self::say_konu($k->id); self::say_bolum($k->bolum); self::say_uye($uid); delete_transient('sxf_ist'); set_transient('sxf_son_' . $uid, time(), 600);
+            if (!$onay) { $this->bildir_mod('Onay bekleyen cevap: ' . $k->baslik); wp_safe_redirect(add_query_arg('sxf', 'onay', self::konu_url($k))); exit; }
+            $this->eposta_bildir($k, $uid, $mid);
+            wp_safe_redirect(self::url('mesaj/' . $mid)); exit;
+        }
+        if ($is === 'duzenle') {
+            $m = self::mesaj((int) $_POST['mesaj']); if (!$m || ((int) $m->uye !== $uid && !self::mod())) $this->hata('Bu mesajı düzenleyemezsiniz.');
+            $this->yasakli_kontrol($icerik);
+            $wpdb->update(self::t('mesaj'), array('icerik' => $icerik, 'duzenleme' => $simdi, 'duzenleyen' => $uid), array('id' => $m->id));
+            $k = self::konu($m->konu);
+            if ((int) $k->ilk_mesaj === (int) $m->id && !empty($_POST['baslik'])) { $bs = mb_substr(trim(sanitize_text_field(wp_unslash($_POST['baslik']))), 0, 150); if (mb_strlen($bs) >= 5) { $wpdb->update(self::t('konu'), array('baslik' => $bs, 'slug' => self::slug($bs)), array('id' => $k->id)); } }
+            wp_safe_redirect(self::url('mesaj/' . $m->id)); exit;
+        }
+    }
+    private function iz() { return substr(hash('sha256', (isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '') . wp_salt('auth')), 0, 32); }
+    private function yasakli_kontrol($icerik) {
+        $l = array_filter(array_map('trim', explode("\n", (string) self::ayar('yasakli')))); $t = mb_strtolower($icerik, 'UTF-8');
+        foreach ($l as $w) if ($w !== '' && mb_strpos($t, mb_strtolower($w, 'UTF-8')) !== false) $this->hata('Mesajınız uygun olmayan ifadeler içeriyor. Lütfen düzenleyin.');
+    }
+    /** spam önlemleri: tuzak alan, form süresi, gönderim aralığı, tekrar mesaj, bağlantı sınırı, yasaklı kelimeler */
+    private function spam_kontrol($icerik) {
+        global $wpdb; $uid = get_current_user_id();
+        if (!empty($_POST['web_adresi'])) $this->hata('Mesaj gönderilemedi.');
+        if (!self::damga_ok(isset($_POST['sxf_d']) ? $_POST['sxf_d'] : '')) $this->hata('Form çok hızlı gönderildi ya da süresi doldu. Sayfayı yenileyip tekrar deneyin.');
+        if (self::mod()) return;
+        $son = (int) get_transient('sxf_son_' . $uid); $ara = (int) self::ayar('aralik');
+        if ($son && time() - $son < $ara) $this->hata('Çok sık mesaj gönderiyorsunuz. ' . ($ara - (time() - $son)) . ' saniye sonra tekrar deneyin.');
+        if ($wpdb->get_var($wpdb->prepare("SELECT id FROM " . self::t('mesaj') . " WHERE uye=%d AND icerik=%s AND tarih>%s LIMIT 1", $uid, $icerik, gmdate('Y-m-d H:i:s', time() - 86400)))) $this->hata('Bu mesajı zaten gönderdiniz.');
+        $this->yasakli_kontrol($icerik);
+        $link = preg_match_all('#https?://|\[url|www\.#i', $icerik);
+        if ($link > 8) $this->hata('Mesajda çok fazla bağlantı var.');
+        if (preg_match('/(.)\1{25,}/u', $icerik)) $this->hata('Mesaj anlamsız tekrarlar içeriyor.');
+    }
+    private function onay_gerekli($icerik) {
+        if (self::mod()) return false; $uid = get_current_user_id(); $n = (int) get_user_meta($uid, 'sxf_mesaj', true);
+        if ((int) self::ayar('yeni_onay') > 0 && $n < (int) self::ayar('yeni_onay')) return true;           // ilk N mesaj onaylı
+        $kendi = preg_replace('#\[quote[^\]]*\].*?\[/quote\]#is', '', $icerik); // alıntılanan metindeki bağlantılar sayılmaz
+        if ($n < (int) self::ayar('link_esik') && preg_match('#https?://|\[url|\[img|www\.#i', $kendi)) return true; // yeni üyelerin bağlantılı mesajları
+        return false;
+    }
+    private function bildir_mod($konu) { $e = get_option('admin_email'); $son = (int) get_transient('sxf_mod_mail'); if ($e && time() - $son > 900) { set_transient('sxf_mod_mail', time(), 3600); wp_mail($e, '[' . get_bloginfo('name') . '] Forum: onay bekleyen içerik', $konu . "\n\nOnaylamak için: " . admin_url('admin.php?page=sxf-onay')); } }
+    private function eposta_bildir($k, $uid, $mid) {
+        if ((int) $k->uye === $uid || get_user_meta($k->uye, 'sxf_eposta_kapali', true)) return; $u = get_userdata($k->uye); if (!$u || !$u->user_email) return;
+        $key = 'sxf_bil_' . $k->id . '_' . $k->uye; if (get_transient($key)) return; set_transient($key, 1, 6 * HOUR_IN_SECONDS);
+        wp_mail($u->user_email, 'Konunuza yeni cevap: ' . $k->baslik, self::uye($uid)->ad . ' konunuza cevap yazdı:' . "\n\n" . self::ozet(self::mesaj($mid)->icerik, 300) . "\n\n" . self::url('mesaj/' . $mid));
+    }
+    private function begen() {
+        if (!wp_verify_nonce(isset($_POST['_sxf']) ? $_POST['_sxf'] : '', 'sxf_yaz')) wp_send_json_error('Oturum süresi doldu.');
+        global $wpdb; $uid = get_current_user_id(); $m = self::mesaj((int) $_POST['mesaj']); if (!$m || $m->durum != 1 || (int) $m->uye === $uid) wp_send_json_error('Beğenilemedi.');
+        $T = self::t('begeni'); $var = $wpdb->get_var($wpdb->prepare("SELECT mesaj FROM $T WHERE mesaj=%d AND uye=%d", $m->id, $uid));
+        if ($var) $wpdb->delete($T, array('mesaj' => $m->id, 'uye' => $uid)); else $wpdb->insert($T, array('mesaj' => $m->id, 'uye' => $uid, 'tarih' => self::simdi()));
+        $n = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $T WHERE mesaj=%d", $m->id)); $wpdb->update(self::t('mesaj'), array('begeni' => $n), array('id' => $m->id));
+        wp_send_json_success(array('n' => $n, 'on' => !$var));
+    }
+    private function sikayet() {
+        if (!wp_verify_nonce(isset($_POST['_sxf']) ? $_POST['_sxf'] : '', 'sxf_yaz')) wp_send_json_error('Oturum süresi doldu.');
+        global $wpdb; $uid = get_current_user_id(); $m = self::mesaj((int) $_POST['mesaj']); if (!$m) wp_send_json_error('Mesaj bulunamadı.');
+        if ($wpdb->get_var($wpdb->prepare("SELECT id FROM " . self::t('sikayet') . " WHERE mesaj=%d AND uye=%d", $m->id, $uid))) wp_send_json_success('Bu mesajı zaten bildirdiniz.');
+        $wpdb->insert(self::t('sikayet'), array('mesaj' => $m->id, 'uye' => $uid, 'neden' => mb_substr(sanitize_text_field(wp_unslash($_POST['neden'] ?? '')), 0, 250), 'tarih' => self::simdi()));
+        $this->bildir_mod('Bildirilen mesaj #' . $m->id); wp_send_json_success('Bildiriminiz moderatörlere iletildi. Teşekkürler.');
+    }
+    private function mod_islem($is) {
+        global $wpdb; $K = self::t('konu');
+        if ($is === 'mesaj_onay' || $is === 'mesaj_sil') {
+            $m = self::mesaj((int) $_POST['mesaj']); if (!$m) $this->hata('Mesaj bulunamadı.'); $k = self::konu($m->konu);
+            $wpdb->update(self::t('mesaj'), array('durum' => $is === 'mesaj_onay' ? 1 : -1), array('id' => $m->id));
+            if ($is === 'mesaj_onay' && $k && $k->durum == 0 && (int) $k->ilk_mesaj === (int) $m->id) $wpdb->update($K, array('durum' => 1), array('id' => $k->id));
+            self::say_konu($m->konu); self::say_bolum($m->bolum); self::say_uye($m->uye); delete_transient('sxf_ist');
+            wp_safe_redirect($is === 'mesaj_onay' ? self::url('mesaj/' . $m->id) : add_query_arg('sxf', 'silindi', self::konu_url($k))); exit;
+        }
+        $k = self::konu((int) $_POST['konu']); if (!$k) $this->hata('Konu bulunamadı.');
+        if ($is === 'sabitle') $wpdb->update($K, array('sabit' => $k->sabit ? 0 : 1), array('id' => $k->id));
+        if ($is === 'kilitle') $wpdb->update($K, array('kilitli' => $k->kilitli ? 0 : 1), array('id' => $k->id));
+        if ($is === 'konu_onay') { $wpdb->update($K, array('durum' => 1), array('id' => $k->id)); $wpdb->update(self::t('mesaj'), array('durum' => 1), array('id' => $k->ilk_mesaj)); self::say_konu($k->id); self::say_bolum($k->bolum); self::say_uye($k->uye); }
+        if ($is === 'tasi') { $b = self::bolum((int) $_POST['bolum']); if ($b && $b->ust && (int) $b->id !== (int) $k->bolum) { $wpdb->update($K, array('bolum' => $b->id), array('id' => $k->id)); $wpdb->update(self::t('mesaj'), array('bolum' => $b->id), array('konu' => $k->id)); self::say_bolum($k->bolum); self::say_bolum($b->id); } wp_safe_redirect(add_query_arg('sxf', 'tasindi', self::konu_url($k))); exit; }
+        if ($is === 'konu_sil') { $uyeler = $wpdb->get_col($wpdb->prepare("SELECT DISTINCT uye FROM " . self::t('mesaj') . " WHERE konu=%d", $k->id)); $wpdb->update($K, array('durum' => -1), array('id' => $k->id)); $wpdb->update(self::t('mesaj'), array('durum' => -1), array('konu' => $k->id)); self::say_bolum($k->bolum); foreach ($uyeler as $u) self::say_uye($u); delete_transient('sxf_ist'); $b = self::bolum($k->bolum); wp_safe_redirect(add_query_arg('sxf', 'silindi', $b ? self::bolum_url($b) : self::url())); exit; }
+        delete_transient('sxf_ist'); wp_safe_redirect(self::konu_url(self::konu($k->id))); exit;
+    }
+
+    /* =========================================================
+     * Yönetim paneli
+     * ========================================================= */
+    public function menu() {
+        global $wpdb; $n = 0; if ((int) get_option('sxf_db') >= self::DB) $n = (int) $wpdb->get_var("SELECT COUNT(*) FROM " . self::t('mesaj') . " WHERE durum=0") + (int) $wpdb->get_var("SELECT COUNT(*) FROM " . self::t('sikayet') . " WHERE durum=0");
+        add_menu_page('Forum', 'Forum' . ($n ? ' <span class="awaiting-mod">' . $n . '</span>' : ''), 'moderate_comments', 'sxf-onay', array($this, 'a_onay'), 'dashicons-format-chat', 27);
+        add_submenu_page('sxf-onay', 'Onay ve bildirimler', 'Onay ve bildirimler', 'moderate_comments', 'sxf-onay', array($this, 'a_onay'));
+        add_submenu_page('sxf-onay', 'Bölümler', 'Bölümler', 'manage_options', 'sxf-bolum', array($this, 'a_bolum'));
+        add_submenu_page('sxf-onay', 'Ayarlar', 'Ayarlar', 'manage_options', 'sxf-ayar', array($this, 'a_ayar'));
+    }
+    public function admin_islem() {
+        if (empty($_POST['sxf_a']) || !current_user_can('moderate_comments')) return; check_admin_referer('sxf_a'); global $wpdb; $a = sanitize_key($_POST['sxf_a']); $B = self::t('bolum');
+        if (in_array($a, array('bolum_kaydet', 'bolum_sil', 'ayar'), true) && !current_user_can('manage_options')) return;
+        if ($a === 'bolum_kaydet') {
+            $id = (int) $_POST['id']; $ad = sanitize_text_field(wp_unslash($_POST['ad'])); if ($ad === '') return;
+            $d = array('ust' => (int) $_POST['ust'], 'ad' => $ad, 'aciklama' => sanitize_text_field(wp_unslash($_POST['aciklama'] ?? '')), 'ikon' => mb_substr(sanitize_text_field(wp_unslash($_POST['ikon'] ?? '')), 0, 8), 'renk' => sanitize_hex_color(wp_unslash($_POST['renk'] ?? '')) ?: '', 'sira' => (int) $_POST['sira'], 'kilitli' => empty($_POST['kilitli']) ? 0 : 1);
+            if ($id) { $eski = self::bolum($id); if ($eski && $eski->ad !== $ad && !empty($_POST['slug_yenile'])) $d['slug'] = self::benzersiz_slug(self::slug($ad)); $wpdb->update($B, $d, array('id' => $id)); }
+            else { $d['slug'] = self::benzersiz_slug(self::slug($ad)); $wpdb->insert($B, $d); }
+            wp_safe_redirect(admin_url('admin.php?page=sxf-bolum&ok=1')); exit;
+        }
+        if ($a === 'bolum_sil') {
+            $id = (int) $_POST['id']; $alt = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM $B WHERE ust=%d", $id)); $kn = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM " . self::t('konu') . " WHERE bolum=%d AND durum>=0", $id));
+            if (!$alt && !$kn) $wpdb->delete($B, array('id' => $id)); wp_safe_redirect(admin_url('admin.php?page=sxf-bolum&' . ($alt || $kn ? 'hata=1' : 'ok=1'))); exit;
+        }
+        if ($a === 'ayar') {
+            update_option('sxf_ayar', array('link_esik' => max(0, (int) $_POST['link_esik']), 'yeni_onay' => max(0, (int) $_POST['yeni_onay']), 'yasakli' => sanitize_textarea_field(wp_unslash($_POST['yasakli'] ?? '')), 'aralik' => max(0, min(600, (int) $_POST['aralik'])), 'saatlik_konu' => max(1, (int) $_POST['saatlik_konu']), 'aciklama' => sanitize_text_field(wp_unslash($_POST['aciklama'] ?? ''))));
+            wp_safe_redirect(admin_url('admin.php?page=sxf-ayar&ok=1')); exit;
+        }
+        if ($a === 'onay' || $a === 'sil') {
+            foreach (array_map('intval', (array) ($_POST['m'] ?? array())) as $mid) {
+                $m = self::mesaj($mid); if (!$m) continue; $k = self::konu($m->konu);
+                $wpdb->update(self::t('mesaj'), array('durum' => $a === 'onay' ? 1 : -1), array('id' => $mid));
+                if ($k && (int) $k->ilk_mesaj === $mid) $wpdb->update(self::t('konu'), array('durum' => $a === 'onay' ? 1 : -1), array('id' => $k->id));
+                self::say_konu($m->konu); self::say_bolum($m->bolum); self::say_uye($m->uye);
+            }
+            delete_transient('sxf_ist'); wp_safe_redirect(admin_url('admin.php?page=sxf-onay&ok=1')); exit;
+        }
+        if ($a === 'sikayet_kapat' || $a === 'sikayet_sil') {
+            $s = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . self::t('sikayet') . " WHERE id=%d", (int) $_POST['id']));
+            if ($s) { $wpdb->update(self::t('sikayet'), array('durum' => 1), array('mesaj' => $s->mesaj)); if ($a === 'sikayet_sil') { $m = self::mesaj($s->mesaj); if ($m) { $k = self::konu($m->konu); $wpdb->update(self::t('mesaj'), array('durum' => -1), array('id' => $m->id)); if ($k && (int) $k->ilk_mesaj === (int) $m->id) $wpdb->update(self::t('konu'), array('durum' => -1), array('id' => $k->id)); self::say_konu($m->konu); self::say_bolum($m->bolum); self::say_uye($m->uye); } } }
+            wp_safe_redirect(admin_url('admin.php?page=sxf-onay&ok=1')); exit;
+        }
+    }
+    public function a_onay() {
+        global $wpdb; $l = $wpdb->get_results("SELECT m.*, k.baslik FROM " . self::t('mesaj') . " m LEFT JOIN " . self::t('konu') . " k ON k.id=m.konu WHERE m.durum=0 ORDER BY m.tarih ASC LIMIT 200");
+        $s = $wpdb->get_results("SELECT s.*, m.icerik, m.uye muye, k.baslik FROM " . self::t('sikayet') . " s LEFT JOIN " . self::t('mesaj') . " m ON m.id=s.mesaj LEFT JOIN " . self::t('konu') . " k ON k.id=m.konu WHERE s.durum=0 ORDER BY s.tarih DESC LIMIT 200");
+        echo '<div class="wrap"><h1>Forum – onay ve bildirimler</h1><p><a class="button" href="' . esc_url(self::url()) . '" target="_blank">Forumu aç ↗</a></p>' . (isset($_GET['ok']) ? '<div class="notice notice-success"><p>İşlem tamam.</p></div>' : '');
+        echo '<h2>Onay bekleyen mesajlar (' . count($l) . ')</h2>';
+        if ($l) { echo '<form method="post">'; wp_nonce_field('sxf_a'); echo '<table class="widefat striped"><thead><tr><td style="width:30px"><input type="checkbox" onclick="document.querySelectorAll(\'.sxfm\').forEach(function(c){c.checked=this.checked}.bind(this))"></td><th>Konu</th><th>Mesaj</th><th>Üye</th><th>Tarih</th></tr></thead><tbody>';
+            foreach ($l as $m) echo '<tr><td><input type="checkbox" class="sxfm" name="m[]" value="' . (int) $m->id . '"></td><td><a href="' . esc_url(self::url('mesaj/' . $m->id)) . '" target="_blank">' . esc_html($m->baslik) . '</a></td><td>' . esc_html(self::ozet($m->icerik, 220)) . '</td><td>' . esc_html(self::uye($m->uye)->ad) . ' (' . (int) self::uye($m->uye)->mesaj . ' mesaj)</td><td>' . esc_html(self::tam_tarih($m->tarih)) . '</td></tr>';
+            echo '</tbody></table><p><button class="button button-primary" name="sxf_a" value="onay">✓ Seçilenleri onayla</button> <button class="button" name="sxf_a" value="sil" onclick="return confirm(\'Silinsin mi?\')">Seçilenleri sil</button></p></form>'; }
+        else echo '<p>Onay bekleyen mesaj yok.</p>';
+        echo '<h2>Bildirilen mesajlar (' . count($s) . ')</h2>';
+        if ($s) { echo '<table class="widefat striped"><thead><tr><th>Konu</th><th>Mesaj</th><th>Bildiren / neden</th><th>İşlem</th></tr></thead><tbody>';
+            foreach ($s as $x) echo '<tr><td><a href="' . esc_url(self::url('mesaj/' . $x->mesaj)) . '" target="_blank">' . esc_html($x->baslik) . '</a></td><td>' . esc_html(self::ozet($x->icerik, 200)) . '<br><small>Yazan: ' . esc_html(self::uye($x->muye)->ad) . '</small></td><td>' . esc_html(self::uye($x->uye)->ad) . '<br><small>' . esc_html($x->neden) . '</small></td><td><form method="post" style="display:inline">' . wp_nonce_field('sxf_a', '_wpnonce', true, false) . '<input type="hidden" name="id" value="' . (int) $x->id . '"><button class="button" name="sxf_a" value="sikayet_kapat">Sorun yok</button> <button class="button" name="sxf_a" value="sikayet_sil" onclick="return confirm(\'Mesaj silinsin mi?\')">Mesajı sil</button></form></td></tr>';
+            echo '</tbody></table>'; }
+        else echo '<p>Bildirilen mesaj yok.</p>';
+        echo '</div>';
+    }
+    public function a_bolum() {
+        $L = self::bolumler(); $duz = isset($_GET['duz']) ? self::bolum((int) $_GET['duz']) : null;
+        echo '<div class="wrap"><h1>Forum bölümleri</h1>' . (isset($_GET['ok']) ? '<div class="notice notice-success"><p>Kaydedildi.</p></div>' : '') . (isset($_GET['hata']) ? '<div class="notice notice-error"><p>İçinde alt bölüm ya da konu olan bir bölüm silinemez.</p></div>' : '');
+        echo '<p>Kategoriler (üst bölüm boş) ana sayfada başlık olur; altındaki bölümlere konu açılır. Sıra numarası küçük olan önce görünür.</p><table class="widefat striped"><thead><tr><th>Sıra</th><th>Ad</th><th>Adres</th><th>Konu / mesaj</th><th></th></tr></thead><tbody>';
+        foreach ($L as $k) { if ($k->ust) continue; $sat = function ($b, $ic) { echo '<tr><td>' . (int) $b->sira . '</td><td>' . ($ic ? '&nbsp;&nbsp;&nbsp;↳ ' : '<b>') . esc_html($b->ikon . ' ' . $b->ad) . ($ic ? '' : '</b> <small>(kategori)</small>') . ($b->kilitli ? ' 🔒' : '') . '</td><td>' . ($ic ? '<a href="' . esc_url(SXF::bolum_url($b)) . '" target="_blank">/' . SXF::YOL . '/' . esc_html($b->slug) . '/</a>' : '—') . '</td><td>' . ($ic ? (int) $b->konu_say . ' / ' . (int) $b->mesaj_say : '') . '</td><td><a class="button button-small" href="' . esc_url(admin_url('admin.php?page=sxf-bolum&duz=' . $b->id)) . '">Düzenle</a> <form method="post" style="display:inline" onsubmit="return confirm(\'Silinsin mi?\')">' . wp_nonce_field('sxf_a', '_wpnonce', true, false) . '<input type="hidden" name="id" value="' . (int) $b->id . '"><button class="button button-small" name="sxf_a" value="bolum_sil">Sil</button></form></td></tr>'; };
+            $sat($k, false); foreach ($L as $b) if ((int) $b->ust === (int) $k->id) $sat($b, true); }
+        echo '</tbody></table><h2>' . ($duz ? 'Bölümü düzenle: ' . esc_html($duz->ad) : 'Yeni bölüm / kategori ekle') . '</h2><form method="post">'; wp_nonce_field('sxf_a');
+        $v = $duz ?: (object) array('id' => 0, 'ust' => 0, 'ad' => '', 'aciklama' => '', 'ikon' => '💬', 'renk' => '', 'sira' => count($L) + 1, 'kilitli' => 0);
+        echo '<input type="hidden" name="id" value="' . (int) $v->id . '"><table class="form-table"><tr><th>Üst kategori</th><td><select name="ust"><option value="0">— Yok (bu bir kategori) —</option>';
+        foreach ($L as $k) if (!$k->ust) echo '<option value="' . (int) $k->id . '"' . selected($v->ust, $k->id, false) . '>' . esc_html($k->ad) . '</option>';
+        echo '</select></td></tr><tr><th>Ad</th><td><input name="ad" class="regular-text" required value="' . esc_attr($v->ad) . '">' . ($duz ? ' <label><input type="checkbox" name="slug_yenile" value="1"> Adresi yeni ada göre değiştir</label>' : '') . '</td></tr><tr><th>Açıklama</th><td><input name="aciklama" class="large-text" value="' . esc_attr($v->aciklama) . '"></td></tr><tr><th>Simge (emoji)</th><td><input name="ikon" size="4" value="' . esc_attr($v->ikon) . '"></td></tr><tr><th>Renk (kategori)</th><td><input name="renk" type="color" value="' . esc_attr($v->renk ?: '#2563eb') . '"></td></tr><tr><th>Sıra</th><td><input name="sira" type="number" value="' . (int) $v->sira . '"></td></tr><tr><th>Konu açma</th><td><label><input type="checkbox" name="kilitli" value="1"' . checked($v->kilitli, 1, false) . '> Yalnızca yönetici/moderatör konu açabilsin (ör. Duyurular)</label></td></tr></table><p><button class="button button-primary" name="sxf_a" value="bolum_kaydet">Kaydet</button>' . ($duz ? ' <a class="button" href="' . esc_url(admin_url('admin.php?page=sxf-bolum')) . '">Vazgeç</a>' : '') . '</p></form></div>';
+    }
+    public function a_ayar() {
+        echo '<div class="wrap"><h1>Forum ayarları</h1>' . (isset($_GET['ok']) ? '<div class="notice notice-success"><p>Kaydedildi.</p></div>' : '') . '<form method="post">'; wp_nonce_field('sxf_a');
+        echo '<table class="form-table"><tr><th>Forum açıklaması</th><td><input name="aciklama" class="large-text" value="' . esc_attr(self::ayar('aciklama')) . '"></td></tr>';
+        echo '<tr><th>Bağlantı kısıtı</th><td>Mesaj sayısı <input type="number" name="link_esik" min="0" style="width:70px" value="' . (int) self::ayar('link_esik') . '"> ’ün altındaki üyelerin bağlantı/resim içeren mesajları onaya düşsün</td></tr>';
+        echo '<tr><th>Yeni üye onayı</th><td>Her üyenin ilk <input type="number" name="yeni_onay" min="0" style="width:70px" value="' . (int) self::ayar('yeni_onay') . '"> mesajı onaya düşsün (0 = kapalı)</td></tr>';
+        echo '<tr><th>Gönderim aralığı</th><td>İki mesaj arasında en az <input type="number" name="aralik" min="0" max="600" style="width:70px" value="' . (int) self::ayar('aralik') . '"> saniye</td></tr>';
+        echo '<tr><th>Konu sınırı</th><td>Bir üye saatte en fazla <input type="number" name="saatlik_konu" min="1" style="width:70px" value="' . (int) self::ayar('saatlik_konu') . '"> konu açabilsin</td></tr>';
+        echo '<tr><th>Yasaklı kelimeler</th><td><textarea name="yasakli" rows="6" class="large-text" placeholder="Her satıra bir kelime ya da ifade">' . esc_textarea(self::ayar('yasakli')) . '</textarea><p class="description">Bu ifadeleri içeren mesajlar gönderilemez.</p></td></tr></table><p><button class="button button-primary" name="sxf_a" value="ayar">Kaydet</button></p></form>';
+        echo '<p class="description">Spam önlemleri her zaman açıktır: üyelik zorunluluğu, gizli tuzak alan, form süre kontrolü, gönderim aralığı, aynı mesajı tekrar engeli, bağlantı sınırı. Moderatör yetkisi “Editör” rolündeki kullanıcılara otomatik verilir.</p></div>';
+    }
+}
+
+/** site haritası: forum konuları */
+if (class_exists('WP_Sitemaps_Provider')) {
+class SXF_Harita extends WP_Sitemaps_Provider {
+    public function __construct() { $this->name = 'sxforum'; $this->object_type = 'sxforum'; }
+    public function get_url_list($page_num, $object_subtype = '') {
+        global $wpdb; $l = array();
+        if ($page_num == 1) { $l[] = array('loc' => SXF::url()); foreach (SXF::bolumler() as $b) if ($b->ust) $l[] = array('loc' => SXF::bolum_url($b)); }
+        foreach ($wpdb->get_results($wpdb->prepare("SELECT id, slug, son_tarih FROM " . SXF::t('konu') . " WHERE durum=1 ORDER BY id DESC LIMIT 2000 OFFSET %d", ($page_num - 1) * 2000)) as $k) $l[] = array('loc' => SXF::konu_url($k), 'lastmod' => gmdate('c', strtotime($k->son_tarih . ' UTC')));
+        return $l;
+    }
+    public function get_max_num_pages($object_subtype = '') { global $wpdb; return max(1, (int) ceil((int) $wpdb->get_var("SELECT COUNT(*) FROM " . SXF::t('konu') . " WHERE durum=1") / 2000)); }
+}
+}
+
+/* =========================================================
+ * Görünüm: stil ve betik (sayfaya gömülü)
+ * ========================================================= */
+class SXF_Gorunum {
+    public static function css() { return <<<'CSS'
+.sxf{--a:#2563eb;--a2:#1d4ed8;--k:#0f172a;--g:#64748b;--c:#e5eaf1;--z:#f6f8fb;font-family:Figtree,"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--k);max-width:1180px;margin:0 auto;padding:18px 16px 50px;font-size:15px;line-height:1.55;box-sizing:border-box}
+.sxf *,.sxf *::before,.sxf *::after{box-sizing:border-box}.sxf a{color:inherit;text-decoration:none}.sxf h1,.sxf h2,.sxf h3{margin:0;line-height:1.25;color:var(--k);letter-spacing:-.01em}.sxf p{margin:0}.sxf button{font-family:inherit}
+.sxf-ust{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.sxf-kir{font-size:13.5px;color:var(--g);display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sxf-kir a:hover{color:var(--a)}.sxf-kir b{color:var(--k);font-weight:600}
+.sxf-ust-sag{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sxf-ara{display:flex;align-items:center;background:#fff;border:1px solid var(--c);border-radius:999px;padding:3px 4px 3px 14px;min-width:240px}.sxf-ara input{border:0;outline:0;background:transparent;font:inherit;font-size:14px;flex:1;min-width:0;padding:6px 0;color:var(--k)}.sxf-ara button{border:0;background:var(--a);color:#fff;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;cursor:pointer}
+.sxf-ust-l{font-size:14px;font-weight:600;padding:8px 12px;border-radius:999px;color:#334155!important}.sxf-ust-l:hover{background:#eef2ff}.sxf-ben{display:inline-flex;align-items:center;gap:8px;padding:4px 12px 4px 4px;background:#fff;border:1px solid var(--c)}
+.sxf-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;cursor:pointer;background:linear-gradient(135deg,var(--a),#4f46e5);color:#fff!important;font-weight:700;font-size:14.5px;padding:11px 18px;border-radius:12px;box-shadow:0 10px 22px -14px rgba(37,99,235,.9);transition:transform .15s,box-shadow .15s;white-space:nowrap}.sxf-btn:hover{transform:translateY(-1px);box-shadow:0 14px 26px -14px rgba(37,99,235,.95)}
+.sxf-btn-k{background:#fff;color:var(--k)!important;border:1px solid var(--c);box-shadow:none}.sxf-btn-k:hover{border-color:var(--a);color:var(--a)!important;box-shadow:none}
+.sxf-hero{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;padding:30px 30px;border-radius:24px;margin-bottom:18px;color:#fff;background:radial-gradient(600px 240px at 90% -40%,rgba(129,140,248,.55),transparent 60%),radial-gradient(500px 220px at 0% 120%,rgba(14,165,233,.35),transparent 60%),linear-gradient(135deg,#0b1430,#1e3a8a 55%,#312e81);box-shadow:0 26px 50px -36px rgba(30,58,138,.9)}
+.sxf-hero h1{color:#fff;font-size:clamp(30px,4vw,42px);font-weight:800;margin:6px 0 6px}.sxf-hero p{color:#cbd5e1;max-width:620px;font-size:16px}.sxf-et{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.2);padding:5px 11px;border-radius:999px}
+.sxf-hero-d{display:flex;gap:10px;flex-wrap:wrap}.sxf-hero .sxf-btn-k{background:rgba(255,255,255,.1);color:#fff!important;border-color:rgba(255,255,255,.25)}
+.sxf-kutu{background:#fff;border:1px solid var(--c);border-radius:18px;margin-bottom:16px;overflow:hidden;box-shadow:0 18px 36px -32px rgba(15,23,42,.35)}
+.sxf-kat-bas{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;background:linear-gradient(90deg,color-mix(in srgb,var(--r) 12%,#fff),#fff);border-bottom:1px solid var(--c);border-left:4px solid var(--r)}
+.sxf-kat-bas h2{font-size:16.5px;font-weight:800;display:flex;align-items:center;gap:9px}.sxf-kat-bas h2 span{font-size:20px}
+.sxf-kat-sut{display:grid;grid-template-columns:80px 80px 250px;font-size:12px;font-weight:700;color:var(--g);text-transform:uppercase;letter-spacing:.04em;text-align:center}.sxf-kat-sut span:last-child{text-align:left;padding-left:6px}
+.sxf-satir{display:grid;grid-template-columns:48px minmax(0,1fr) 80px 80px 250px;gap:0 12px;align-items:center;padding:13px 18px;border-bottom:1px solid #eef2f7;transition:background .15s}.sxf-satir:last-child{border-bottom:0}.sxf-satir:hover{background:#fafcff}
+.sxf-ik{width:42px;height:42px;border-radius:12px;background:#f1f5fb;display:grid;place-items:center;font-size:21px}.sxf-ik.k{background:#f5f7fb;font-size:18px}
+.sxf-ad a{font-weight:700;font-size:15.5px;color:var(--k)}.sxf-ad>a:hover{color:var(--a)}.sxf-ad p{color:var(--g);font-size:13.2px;margin-top:2px}.sxf-ad p a{font-weight:600;font-size:13px;color:#475569}
+.sxf-sayi{text-align:center}.sxf-sayi b{display:block;font-size:15px}.sxf-sayi span{display:none;font-size:12px;color:var(--g)}
+.sxf-son{display:flex;gap:9px;align-items:center;min-width:0}.sxf-son>div{min-width:0}.sxf-son-k{display:block;font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sxf-son-k:hover{color:var(--a)}.sxf-son small{color:var(--g);font-size:12.5px}.sxf-son small a{font-weight:600;color:#334155}.sxf-yok{color:#94a3b8;font-size:13px}
+.sxf-av{flex:none;display:inline-grid;place-items:center;width:var(--b);height:var(--b);border-radius:50%;color:#fff;font-weight:800;font-size:calc(var(--b)*.38);letter-spacing:.02em;box-shadow:inset 0 -2px 0 rgba(0,0,0,.12)}
+.sxf-rozet{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.03em;padding:2px 8px;border-radius:999px;background:#eef2ff;color:#4338ca;vertical-align:middle}.sxf-rozet.s{background:#fef3c7;color:#92400e}.sxf-rozet.y{background:#dcfce7;color:#166534}.sxf-rozet.b{background:#fee2e2;color:#991b1b}.sxf-rozet.k{background:#f1f5f9;color:#334155}
+.sxf-ks{display:inline-flex;gap:3px;margin-left:8px}.sxf-ks a,.sxf-ks i{font-size:11.5px;font-style:normal;padding:0 6px;border:1px solid var(--c);border-radius:6px;color:var(--g)!important}
+.sxf-konu.sabit{background:#fffdf5}.sxf-konu.bekle,.sxf-mesaj.bekle{background:#fff7f7}
+.sxf-ayrac{padding:7px 18px;background:var(--z);font-size:12px;font-weight:700;color:var(--g);text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid #eef2f7}
+.sxf-bb,.sxf-kb{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:#fff;border:1px solid var(--c);border-radius:18px;padding:20px 22px;margin-bottom:14px}.sxf-bb>div:nth-child(2),.sxf-kb>div:first-child{flex:1;min-width:240px}
+.sxf-bb-ik{width:56px;height:56px;border-radius:16px;background:linear-gradient(135deg,#eff6ff,#e0e7ff);display:grid;place-items:center;font-size:28px}.sxf-bb h1,.sxf-kb h1{font-size:clamp(21px,2.6vw,27px);font-weight:800}.sxf-bb p{color:var(--g);margin-top:3px}.sxf-bb small,.sxf-kb small{display:block;color:var(--g);font-size:13px;margin-top:5px}
+.sxf-sayfa{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0 0 14px;justify-content:flex-end}.sxf-sayfa a,.sxf-sayfa b{min-width:34px;height:34px;padding:0 8px;display:inline-grid;place-items:center;border-radius:10px;border:1px solid var(--c);background:#fff;font-weight:700;font-size:14px}.sxf-sayfa b{background:var(--a);border-color:var(--a);color:#fff}.sxf-sayfa a:hover{border-color:var(--a);color:var(--a)}.sxf-sayfa-bilgi{color:var(--g);font-size:13px;margin-right:auto}.sxf-sayfa .nokta{color:var(--g)}
+.sxf-mesaj{display:grid;grid-template-columns:190px minmax(0,1fr);background:#fff;border:1px solid var(--c);border-radius:18px;margin-bottom:14px;overflow:hidden;box-shadow:0 18px 36px -34px rgba(15,23,42,.4);scroll-margin-top:90px}
+.sxf-mesaj:target{box-shadow:0 0 0 3px rgba(37,99,235,.35)}
+.sxf-yazar{background:linear-gradient(180deg,#f8fafd,#f3f6fb);border-right:1px solid var(--c);padding:20px 14px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px}
+.sxf-yazar-ic{display:flex;flex-direction:column;align-items:center;gap:5px;width:100%}.sxf-yazar-ad{font-weight:800;font-size:15px;color:var(--k);word-break:break-word}.sxf-yazar-ad:hover{color:var(--a)}
+.sxf-rutbe{font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:999px;background:#e2e8f0;color:#334155}.r-y{background:linear-gradient(135deg,#dc2626,#f97316);color:#fff}.r-m{background:linear-gradient(135deg,#059669,#10b981);color:#fff}.r-u{background:linear-gradient(135deg,#7c3aed,#c026d3);color:#fff}.r-k{background:#ede9fe;color:#5b21b6}.r-a{background:#dbeafe;color:#1e40af}.r-o{background:#e0f2fe;color:#075985}
+.sxf-unvan{font-size:12.5px;color:var(--g)}
+.sxf-yazar dl{margin:6px 0 0;width:100%;font-size:12.5px}.sxf-yazar dl div{display:flex;justify-content:space-between;padding:4px 2px;border-top:1px dashed #dde3ec}.sxf-yazar dt{color:var(--g)}.sxf-yazar dd{margin:0;font-weight:700}
+.sxf-govde{display:flex;flex-direction:column;min-width:0}
+.sxf-mbas{display:flex;align-items:center;gap:10px;padding:11px 20px;border-bottom:1px solid #eef2f7;color:var(--g);font-size:13px}.sxf-no{margin-left:auto;font-weight:700;color:#94a3b8!important}.sxf-no:hover{color:var(--a)!important}
+.sxf-icerik{padding:18px 20px;font-size:15.5px;line-height:1.75;word-wrap:break-word;overflow-wrap:anywhere;flex:1}.sxf-icerik a{color:var(--a);text-decoration:underline;text-underline-offset:2px}
+.sxf-icerik .sxf-img{max-width:100%;height:auto;border-radius:10px;margin:6px 0}
+.sxf-alinti{margin:8px 0 12px;padding:10px 14px;border-left:4px solid #93c5fd;background:#f5f9ff;border-radius:0 12px 12px 0;font-size:14.5px;color:#334155}.sxf-alinti cite{display:block;font-style:normal;font-weight:700;font-size:12.5px;color:#1e40af;margin-bottom:4px}
+.sxf-kod{background:#0f172a;color:#e2e8f0;border-radius:12px;padding:12px 14px;overflow-x:auto;font-size:13.5px;line-height:1.55;margin:8px 0}.sxf-liste{margin:6px 0 8px;padding-left:22px}
+.sxf-duz{padding:0 20px 8px;font-size:12.5px;color:#94a3b8;font-style:italic}
+.sxf-imza{margin:0 20px 12px;padding-top:8px;border-top:1px dashed #e2e8f0;font-size:13px;color:var(--g)}
+.sxf-malt{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 14px;border-top:1px solid #eef2f7;background:#fcfdff;flex-wrap:wrap}.sxf-malt-sag{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.sxf-l,.sxf-begen{border:0;background:transparent;font-size:13px;font-weight:600;color:#475569;padding:7px 10px;border-radius:9px;cursor:pointer}.sxf-l:hover{background:#eef2ff;color:var(--a)}.sxf-l.sil:hover{background:#fef2f2;color:#dc2626}.sxf-l.ok{color:#15803d}
+.sxf-begen{border:1px solid var(--c);background:#fff;border-radius:999px;padding:6px 12px}.sxf-begen.on{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}.sxf-begen:disabled{cursor:default;opacity:.75}.sxf-begen:not(:disabled):hover{border-color:var(--a)}
+.sxf-satirici{display:inline-flex;gap:4px;margin:0}
+.sxf-mod{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 14px;border:1px dashed #86efac;background:#f0fdf4;border-radius:14px;margin-bottom:14px;font-size:13px}.sxf-mod>span{font-weight:800;color:#166534;margin-right:6px}.sxf-mbtn{border:1px solid #bbf7d0;background:#fff;border-radius:9px;padding:6px 10px;font-size:13px;font-weight:600;cursor:pointer}.sxf-mbtn:hover{border-color:#16a34a}.sxf-mod select{border:1px solid #bbf7d0;border-radius:9px;padding:5px;font:inherit;font-size:13px;max-width:200px}
+.sxf-yaz{padding:20px 22px}.sxf-yaz h1,.sxf-yaz h3{font-size:19px;font-weight:800;margin-bottom:12px}
+.sxf-ipucu{margin:0 0 14px;padding:12px 14px 12px 32px;background:#f8fafc;border:1px solid var(--c);border-radius:12px;color:#475569;font-size:13.5px}
+.sxf-form{display:flex;flex-direction:column;gap:12px}.sxf-bas-l{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:14px}.sxf-bas-l input,.sxf-bas-l textarea{border:1px solid var(--c);border-radius:12px;padding:11px 13px;font:inherit;font-weight:500;font-size:15px;outline:0}.sxf-bas-l input:focus,.sxf-bas-l textarea:focus{border-color:var(--a);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.sxf-ed{border:1px solid var(--c);border-radius:14px;overflow:hidden;background:#fff}.sxf-ed:focus-within{border-color:var(--a);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.sxf-arac{display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:6px 8px;background:var(--z);border-bottom:1px solid var(--c);position:relative}.sxf-arac>button,.sxf-arac-sag button{border:0;background:transparent;min-width:34px;height:32px;border-radius:8px;cursor:pointer;font-size:15px;color:#334155;padding:0 8px}.sxf-arac>button:hover{background:#e2e8f0}.sxf-arac .ay{width:1px;height:20px;background:#d6dde8;margin:0 4px}
+.sxf-arac-sag{margin-left:auto;display:flex;gap:2px;background:#e8edf4;border-radius:10px;padding:2px}.sxf-arac-sag button{font-size:13px;font-weight:700;height:28px}.sxf-arac-sag button.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.sxf-emo{position:absolute;top:100%;left:8px;z-index:5;background:#fff;border:1px solid var(--c);border-radius:12px;padding:6px;display:grid;grid-template-columns:repeat(8,34px);gap:2px;box-shadow:0 14px 30px -12px rgba(0,0,0,.25)}.sxf-emo[hidden]{display:none}.sxf-emo button{border:0;background:none;font-size:19px;height:34px;border-radius:8px;cursor:pointer}.sxf-emo button:hover{background:#f1f5f9}
+.sxf-ed textarea{display:block;width:100%;border:0;outline:0;resize:vertical;min-height:180px;padding:14px;font:inherit;font-size:15px;line-height:1.65}.sxf-onizle{min-height:180px}
+.sxf-form-alt{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.sxf-form-alt small{color:var(--g);font-size:12.5px}
+.sxf-hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;overflow:hidden}
+.sxf-bosluk{padding:34px 20px;text-align:center;color:var(--g)}.sxf-bosluk h1,.sxf-bosluk h3{margin:6px 0;font-size:20px}.sxf-bosluk .sxf-btn{margin-top:12px}.sxf-bos-ik{font-size:38px}
+.sxf-uyari{padding:12px 16px;border-radius:12px;margin-bottom:14px;font-weight:600;font-size:14px}.sxf-uyari.b{background:#fffbeb;border:1px solid #fde68a;color:#92400e}.sxf-uyari.i{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+.sxf-ist-bas{padding:13px 18px;font-weight:800;border-bottom:1px solid var(--c);background:var(--z)}.sxf-ist-ic{padding:16px 18px}
+.sxf-ist-sayi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}.sxf-ist-sayi div{background:var(--z);border:1px solid #edf1f6;border-radius:14px;padding:12px;text-align:center}.sxf-ist-sayi b{display:block;font-size:20px;font-weight:800}.sxf-ist-sayi span{font-size:12.5px;color:var(--g)}
+.sxf-ist-on{font-size:13.5px;color:#475569;margin-top:6px}.sxf-ist-on a{font-weight:700;color:var(--a)}.sxf-yesil{display:inline-block;width:9px;height:9px;border-radius:50%;background:#22c55e;margin-right:7px;box-shadow:0 0 0 3px rgba(34,197,94,.2)}
+.sxf-sonuc-say{color:var(--g);margin:-4px 0 12px;font-size:14px}
+.sxf-profil{display:flex;gap:22px;align-items:center;padding:24px;flex-wrap:wrap}.sxf-profil>div{flex:1;min-width:260px}.sxf-profil h1{font-size:26px;font-weight:800;margin-bottom:6px}.sxf-profil .sxf-ist-sayi{margin-top:14px}
+.sxf-iki{display:grid;grid-template-columns:1fr 1fr;gap:16px}.sxf-iki .sxf-kutu{margin-bottom:0}
+.sxf-liste-s{display:block;padding:12px 18px;border-bottom:1px solid #eef2f7}.sxf-liste-s:last-child{border-bottom:0}.sxf-liste-s b{display:block;font-size:14.5px}.sxf-liste-s small{color:var(--g);font-size:12.5px}.sxf-liste-s:hover b{color:var(--a)}
+.sxf-tost{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;background:#0f172a;color:#fff;padding:11px 18px;border-radius:12px;font-weight:600;font-size:14px;box-shadow:0 18px 40px -16px rgba(0,0,0,.5)}
+@media (max-width:980px){.sxf-satir{grid-template-columns:44px minmax(0,1fr) 70px 70px}.sxf-sonh,.sxf-kat-sut span:last-child{display:none}.sxf-kat-sut{grid-template-columns:70px 70px}}
+@media (max-width:720px){
+.sxf{padding:12px 12px 40px}.sxf-hero{padding:22px 18px;border-radius:20px}.sxf-ara{min-width:0;flex:1 1 100%}.sxf-ust-sag{width:100%;gap:6px}.sxf-ust-sag .sxf-btn-k{padding:8px 12px;font-size:13.5px;margin-left:auto}.sxf-ben{margin-left:auto}.sxf-ust-l:not(.sxf-ben){padding:8px 8px}
+.sxf-kat-sut{display:none}.sxf-satir{grid-template-columns:40px minmax(0,1fr);padding:12px 14px}.sxf-satir .sxf-sayi{display:none}.sxf-ik{width:38px;height:38px;font-size:18px}
+.sxf-mesaj{grid-template-columns:1fr}.sxf-yazar{flex-direction:row;text-align:left;padding:12px 14px;border-right:0;border-bottom:1px solid var(--c)}.sxf-yazar .sxf-av{--b:44px!important}.sxf-yazar-ic{align-items:flex-start;flex-direction:row;flex-wrap:wrap;gap:6px 8px}.sxf-yazar dl{display:none}
+.sxf-icerik{padding:14px 15px}.sxf-mbas{padding:10px 15px}.sxf-iki{grid-template-columns:1fr}.sxf-ist-sayi{grid-template-columns:repeat(2,1fr)}.sxf-sayfa-bilgi{width:100%}
+.sxf-emo{grid-template-columns:repeat(6,34px)}}
+CSS;
+    }
+    public static function js() {
+        $ajax = esc_url_raw(SXF::url()); $n = is_user_logged_in() ? wp_create_nonce('sxf_yaz') : '';
+        return '(function(){var U=' . wp_json_encode($ajax) . ',N=' . wp_json_encode($n) . ';' . <<<'JS'
+function tost(m){var t=document.createElement('div');t.className='sxf-tost';t.textContent=m;document.body.appendChild(t);setTimeout(function(){t.remove();},2600);}
+function post(d){var f=new FormData();f.append('_sxf',N);f.append('sxf_ajax','1');for(var k in d)f.append(k,d[k]);return fetch(U,{method:'POST',body:f,credentials:'same-origin'}).then(function(r){return r.json();});}
+document.querySelectorAll('form[data-onay]').forEach(function(f){f.addEventListener('submit',function(e){if(!confirm(f.getAttribute('data-onay')))e.preventDefault();});});
+document.querySelectorAll('[data-editor]').forEach(function(f){
+  var ta=f.querySelector('textarea[name=icerik]'),on=f.querySelector('.sxf-onizle'),emo=f.querySelector('.sxf-emo');
+  function sar(a,b,ic){var s=ta.selectionStart,e=ta.selectionEnd,v=ta.value,sec=v.slice(s,e)||ic||'';ta.value=v.slice(0,s)+a+sec+b+v.slice(e);ta.focus();ta.selectionStart=s+a.length;ta.selectionEnd=s+a.length+sec.length;}
+  f.querySelectorAll('[data-t]').forEach(function(b){b.onclick=function(){var t=b.dataset.t;
+    if(t==='url'){var u=prompt('Bağlantı adresi (https://…)','https://');if(!u)return;sar('[url='+u+']','[/url]','bağlantı metni');}
+    else if(t==='img'){var i=prompt('Resim adresi (https://…)','https://');if(!i)return;sar('[img]'+i,'[/img]','');}
+    else if(t==='list'){sar('[list]\n[*]','\n[*]\n[/list]','madde');}
+    else sar('['+t+']','[/'+t+']','');};});
+  var eb=f.querySelector('[data-emo]');if(eb){eb.onclick=function(){emo.hidden=!emo.hidden;};emo.querySelectorAll('button').forEach(function(b){b.onclick=function(){sar(b.textContent,'','');emo.hidden=true;};});}
+  f.querySelectorAll('[data-sek]').forEach(function(b){b.onclick=function(){f.querySelectorAll('[data-sek]').forEach(function(x){x.classList.toggle('on',x===b);});
+    if(b.dataset.sek==='onizle'){on.innerHTML='<p style="color:#94a3b8">Önizleme hazırlanıyor…</p>';on.hidden=false;ta.hidden=true;post({sxf_islem:'onizle',icerik:ta.value}).then(function(r){on.innerHTML=r.success?(r.data||'<p style="color:#94a3b8">Boş</p>'):'';}).catch(function(){on.textContent='Önizleme alınamadı.';});}
+    else{on.hidden=true;ta.hidden=false;ta.focus();}};});
+  f.addEventListener('submit',function(){var s=f.querySelector('[type=submit]');setTimeout(function(){s.disabled=true;s.textContent='Gönderiliyor…';},0);});
+  ta.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){f.requestSubmit?f.requestSubmit():f.submit();}});
+});
+document.querySelectorAll('[data-alinti]').forEach(function(b){b.onclick=function(){var ta=document.querySelector('#sxf-cevap textarea[name=icerik]');if(!ta)return;var h=document.querySelector('[data-ham="'+b.dataset.alinti+'"]').value.replace(/\[quote[^\]]*\][\s\S]*?\[\/quote\]\s*/g,'').trim();
+  ta.value+=(ta.value?'\n':'')+'[quote='+b.dataset.ad+']'+h+'[/quote]\n';document.getElementById('sxf-cevap').scrollIntoView({behavior:'smooth'});setTimeout(function(){ta.focus();ta.selectionStart=ta.selectionEnd=ta.value.length;},300);};});
+document.querySelectorAll('[data-begen]').forEach(function(b){b.onclick=function(){if(b.disabled)return;b.disabled=true;post({sxf_islem:'begen',mesaj:b.dataset.begen}).then(function(r){b.disabled=false;if(!r.success)return tost(r.data||'Olmadı');b.classList.toggle('on',r.data.on);b.querySelector('span').textContent=r.data.n;}).catch(function(){b.disabled=false;});};});
+document.querySelectorAll('[data-sikayet]').forEach(function(b){b.onclick=function(){var n=prompt('Bu mesajı neden bildiriyorsunuz? (spam, hakaret, kişisel bilgi…)');if(n===null)return;post({sxf_islem:'sikayet',mesaj:b.dataset.sikayet,neden:n}).then(function(r){tost(r.success?r.data:(r.data||'Gönderilemedi'));});};});
+document.querySelectorAll('[data-kopya]').forEach(function(a){a.onclick=function(e){if(!navigator.clipboard)return;e.preventDefault();navigator.clipboard.writeText(a.href).then(function(){tost('Mesaj bağlantısı kopyalandı');});};});
+JS
+        . '})();';
+    }
+}
+
+SXF::o();
+}

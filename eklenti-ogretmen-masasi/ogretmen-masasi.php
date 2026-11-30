@@ -1434,7 +1434,7 @@ class OSC_Yazili {
         // Öğretmen Masası varsa tanıtım oraya yönlenir (yazılı + evrak)
         $om = class_exists('OSC_Masa') && OSC_Masa::yayinda(); $yeni = !$om || !method_exists('OSC_Masa', 'yeni_mi') || OSC_Masa::yeni_mi();
         $u = esc_url($om ? OSC_Masa::url() : self::url());
-        $bar = $this->acik('osc_yz_bar'); $btn = $this->acik('osc_yz_buton'); $alt = $this->acik('osc_yz_alt') && !is_front_page();
+        $bar = false; /* üstten açılan duyuru şeridi kaldırıldı: mobilde Google reklam/abonelik pencereleriyle çakışıyordu */ $btn = $this->acik('osc_yz_buton'); $alt = $this->acik('osc_yz_alt') && !is_front_page();
         if (!$bar && !$btn && !$alt) return; ?>
 <style>
 .osc-yzt-bar{position:relative;z-index:99990;display:flex;align-items:center;justify-content:center;gap:12px;padding:9px 44px 9px 16px;background:linear-gradient(90deg,#1e1b4b,#4c1d95 50%,#1e1b4b);color:#fff;font:600 14px/1.35 "Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center}
@@ -1458,6 +1458,7 @@ class OSC_Yazili {
 .osc-yzt-alt .g{background:#fff;color:#1e1b4b;font-weight:800;font-size:14.5px;border-radius:14px;padding:12px 18px;white-space:nowrap}
 @media (max-width:640px){.osc-yzt-bar{font-size:13px}.osc-yzt-bar .uz{display:none}.osc-yzt-fab{right:12px;bottom:12px;padding:11px 15px 11px 11px;font-size:13.5px}}
 @media print{.osc-yzt-bar,.osc-yzt-fab,.osc-yzt-alt{display:none!important}}
+@media (max-width:768px){.osc-yzt-fab{display:none!important}}
 </style>
 <?php if ($bar): ?><div class="osc-yzt-bar" id="osc-yzt-bar" hidden><a href="<?php echo $u; ?>"><?php if ($yeni) echo '<span class="y">YENİ</span>'; ?><span><b><?php echo $om ? 'Öğretmen Masası' : 'Yazılı Hazırla'; ?></b><span class="uz"> · <?php echo $om ? 'Senaryoya uygun yazılı, tutanak, BEP ve kulüp evraklarını dakikalar içinde hazırlayın' : 'MEB 2026-2027 senaryolarına uygun yazılıyı bir dakikada hazırlayın'; ?></span></span><span class="g">Hemen dene →</span></a><button type="button" aria-label="Kapat">×</button></div><?php endif; ?>
 <?php if ($btn): ?><a class="osc-yzt-fab" href="<?php echo $u; ?>"><i><?php echo $om ? '🧑‍🏫' : '📄'; ?></i><?php echo $om ? 'Öğretmen Masası' : 'Yazılı Hazırla'; ?><?php if ($yeni) echo '<em>YENİ</em>'; ?></a><?php endif; ?>
