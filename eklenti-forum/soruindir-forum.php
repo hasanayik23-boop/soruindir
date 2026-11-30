@@ -159,7 +159,7 @@ class SXF {
         return wp_login_url($git);
     }
     public static function ayar($k) {
-        $v = wp_parse_args((array) get_option('sxf_ayar', array()), array('link_esik' => 3, 'yeni_onay' => 0, 'yasakli' => '', 'aralik' => 20, 'saatlik_konu' => 6, 'aciklama' => 'Öğretmenler, öğrenciler ve veliler için soru, deneyim ve bilgi paylaşım forumu.'));
+        $v = wp_parse_args((array) get_option('sxf_ayar', array()), array('konu_onay' => 0, 'hepsi_onay' => 0, 'link_esik' => 3, 'yeni_onay' => 0, 'yasakli' => '', 'aralik' => 20, 'saatlik_konu' => 6, 'aciklama' => 'Öğretmenler, öğrenciler ve veliler için soru, deneyim ve bilgi paylaşım forumu.'));
         return $v[$k];
     }
 
@@ -267,6 +267,7 @@ class SXF {
         if (!$p) return $this->v_ana();
         if ($p[0] === 'konu' && isset($p[1]) && preg_match('/^(\d+)/', $p[1], $m)) return $this->v_konu((int) $m[1], $s, $p[1]);
         if ($p[0] === 'mesaj' && isset($p[1])) return $this->git_mesaj((int) $p[1]);
+        if ($p[0] === 'yeni-konu') return $this->v_yeni();
         if ($p[0] === 'ara') return $this->v_ara($s);
         if ($p[0] === 'son-mesajlar') return $this->v_son($s);
         if ($p[0] === 'uye' && isset($p[1])) return $this->v_uye((int) $p[1]);
@@ -311,6 +312,7 @@ class SXF {
         $h .= '</nav><div class="sxf-ust-sag">';
         if ($ara) $h .= '<form class="sxf-ara" action="' . esc_url(self::url('ara')) . '" method="get" role="search"><input type="search" name="q" placeholder="Forumda ara…" value="' . esc_attr(isset($_GET['q']) ? wp_unslash($_GET['q']) : '') . '" aria-label="Forumda ara"><button aria-label="Ara"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button></form>';
         $h .= '<a class="sxf-ust-l" href="' . esc_url(self::url('son-mesajlar')) . '">Yeni mesajlar</a>';
+        if ($u->ID) $h .= '<a class="sxf-ust-l sxf-ust-yeni" href="' . esc_url(self::url('yeni-konu')) . '">✍️ Yeni konu</a>';
         $h .= $u->ID ? '<a class="sxf-ust-l sxf-ben" href="' . esc_url(self::uye_url($u->ID)) . '">' . self::avatar(self::uye($u->ID), 28) . '<span>' . esc_html(self::uye($u->ID)->ad) . '</span></a>' : '<a class="sxf-btn sxf-btn-k" href="' . esc_url(self::giris_url()) . '">Giriş yap / Üye ol</a>';
         return $h . '</div></div>' . $this->bildirim();
     }
@@ -346,7 +348,7 @@ class SXF {
      * ========================================================= */
     private function v_ana() {
         global $wpdb; $L = self::bolumler(); $h = $this->ust(array(), true);
-        $h .= '<section class="sxf-hero"><div><span class="sxf-et">Topluluk</span><h1>Forum</h1><p>' . esc_html(self::ayar('aciklama')) . '</p></div><div class="sxf-hero-d">' . (is_user_logged_in() ? '<a class="sxf-btn" href="#sxf-bolumler">✍️ Yeni konu aç</a>' : '<a class="sxf-btn" href="' . esc_url(self::giris_url()) . '">Katıl ve konu aç</a>') . '<a class="sxf-btn sxf-btn-k" href="' . esc_url(self::url('son-mesajlar')) . '">🔥 Son mesajlar</a></div></section>';
+        $h .= '<section class="sxf-hero"><div><span class="sxf-et">Topluluk</span><h1>Forum</h1><p>' . esc_html(self::ayar('aciklama')) . '</p></div><div class="sxf-hero-d">' . '<a class="sxf-btn" href="' . esc_url(is_user_logged_in() ? self::url('yeni-konu') : self::giris_url()) . '">✍️ Yeni konu aç</a>' . '<a class="sxf-btn sxf-btn-k" href="' . esc_url(self::url('son-mesajlar')) . '">🔥 Son mesajlar</a></div></section>';
         $h .= self::reklam('ust') . '<div id="sxf-bolumler">'; $ks = 0;
         foreach ($L as $k) {
             if ($k->ust) continue; $alt = array_filter($L, function ($b) use ($k) { return (int) $b->ust === (int) $k->id; }); if (!$alt) continue;
@@ -439,10 +441,11 @@ class SXF {
     /** imzalı zaman damgası: formun en az birkaç saniye açık kalmasını şart koşar (bot önlemi) */
     private static function damga() { $t = time(); return $t . '.' . substr(hash_hmac('sha256', (string) $t, wp_salt('nonce')), 0, 16); }
     private static function damga_ok($d) { $p = explode('.', (string) $d); if (count($p) !== 2 || !hash_equals(substr(hash_hmac('sha256', $p[0], wp_salt('nonce')), 0, 16), $p[1])) return false; $f = time() - (int) $p[0]; return $f >= 3 && $f < 86400; }
-    private function editor($islem, $deger, $gizli = array(), $baslik = null) {
+    private function editor($islem, $deger, $gizli = array(), $baslik = null, $ek = '') {
         $h = '<form method="post" class="sxf-form" data-editor>' . wp_nonce_field('sxf_yaz', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="' . esc_attr($islem) . '"><input type="hidden" name="sxf_d" value="' . esc_attr(self::damga()) . '">';
         foreach ($gizli as $k => $v) $h .= '<input type="hidden" name="' . esc_attr($k) . '" value="' . esc_attr($v) . '">';
         $h .= '<div class="sxf-hp" aria-hidden="true"><label>Web siteniz<input type="text" name="web_adresi" tabindex="-1" autocomplete="off"></label></div>';
+        $h .= $ek;
         if ($baslik !== null) $h .= '<label class="sxf-bas-l"><span>Konu başlığı</span><input type="text" name="baslik" maxlength="150" required minlength="5" value="' . esc_attr($baslik) . '" placeholder="Konuyu kısaca ve açıkça anlatan bir başlık"></label>';
         $h .= '<div class="sxf-ed"><div class="sxf-arac" role="toolbar">' .
             '<button type="button" data-t="b" title="Kalın"><b>B</b></button><button type="button" data-t="i" title="İtalik"><i>I</i></button><button type="button" data-t="u" title="Altı çizili"><u>U</u></button><button type="button" data-t="s" title="Üstü çizili"><s>S</s></button><span class="ay"></span>' .
@@ -452,12 +455,20 @@ class SXF {
             '<textarea name="icerik" rows="9" required minlength="2" maxlength="20000" placeholder="Mesajınızı yazın… Saygılı bir dil kullanın; kişisel bilgilerinizi paylaşmayın.">' . esc_textarea($deger) . '</textarea><div class="sxf-onizle sxf-icerik" hidden></div></div>';
         return $h . '<div class="sxf-form-alt"><small>Biçimlendirme için araç çubuğunu kullanın. Bağlantılar “nofollow” olarak eklenir.</small><button class="sxf-btn" type="submit">' . ($islem === 'yeni_konu' ? 'Konuyu aç' : ($islem === 'duzenle' ? 'Kaydet' : 'Cevabı gönder')) . '</button></div></form>';
     }
-    private function v_yeni($b) {
+    /** yeni konu: bölüm verilmezse konu açan kişi listeden seçer */
+    private function v_yeni($b = null) {
         if (!is_user_logged_in()) { wp_safe_redirect(self::giris_url()); exit; }
-        if ($b->kilitli && !self::mod()) return $this->v_bos();
-        $kat = self::bolum($b->ust); $h = $this->ust(array(array($kat ? $kat->ad : '', ''), array($b->ad, self::bolum_url($b)), array('Yeni konu', '')), false);
-        $h .= '<section class="sxf-kutu sxf-yaz"><h1>✍️ Yeni konu: ' . esc_html($b->ad) . '</h1><ul class="sxf-ipucu"><li>Başlık konuyu net anlatsın; “Yardım!” gibi başlıklar yerine sorunuzu yazın.</li><li>Aynı konuyu birden fazla bölümde açmayın; önce aramayı deneyin.</li><li>Öğrenci adı, T.C. kimlik no, telefon gibi kişisel bilgileri paylaşmayın.</li></ul>' . $this->editor('yeni_konu', isset($_POST['icerik']) ? wp_unslash($_POST['icerik']) : '', array('bolum' => $b->id), isset($_POST['baslik']) ? wp_unslash($_POST['baslik']) : '') . '</section>';
-        $this->sayfa('Yeni konu – ' . $b->ad, 'Yeni konu aç', '', $h, null, true);
+        $mod = self::mod();
+        if (!$b && !empty($_GET['bolum'])) $b = self::bolum_slug(sanitize_title(wp_unslash($_GET['bolum'])));
+        if ($b && $b->kilitli && !$mod) $b = null;
+        $sec = $b ? (int) $b->id : (int) (isset($_POST['bolum']) ? $_POST['bolum'] : 0);
+        $opt = '<option value="">— Bölüm seçin —</option>'; $L = self::bolumler();
+        foreach ($L as $k) { if ($k->ust) continue; $alt = ''; foreach ($L as $x) if ((int) $x->ust === (int) $k->id && (!$x->kilitli || $mod)) $alt .= '<option value="' . (int) $x->id . '"' . selected($sec, $x->id, false) . '>' . esc_html(($x->ikon ? $x->ikon . ' ' : '') . $x->ad) . '</option>'; if ($alt) $opt .= '<optgroup label="' . esc_attr($k->ad) . '">' . $alt . '</optgroup>'; }
+        $secim = '<label class="sxf-bas-l"><span>Bölüm</span><select name="bolum" required class="sxf-sec">' . $opt . '</select><small class="sxf-not">Konunuz hangi bölümle ilgiliyse onu seçin; doğru bölüm daha hızlı cevap almanızı sağlar.</small></label>';
+        $kat = $b ? self::bolum($b->ust) : null;
+        $h = $this->ust($b ? array(array($kat ? $kat->ad : '', ''), array($b->ad, self::bolum_url($b)), array('Yeni konu', '')) : array(array('Yeni konu', '')), false);
+        $h .= '<section class="sxf-kutu sxf-yaz"><h1>✍️ Yeni konu aç</h1><ul class="sxf-ipucu"><li>Başlık konuyu net anlatsın; “Yardım!” gibi başlıklar yerine sorunuzu yazın.</li><li>Aynı konuyu birden fazla bölümde açmayın; önce aramayı deneyin.</li><li>Öğrenci adı, T.C. kimlik no, telefon gibi kişisel bilgileri paylaşmayın.</li></ul>' . $this->editor('yeni_konu', isset($_POST['icerik']) ? wp_unslash($_POST['icerik']) : '', array(), isset($_POST['baslik']) ? wp_unslash($_POST['baslik']) : '', $secim) . '</section>';
+        $this->sayfa('Yeni konu aç – Forum', 'Forumda yeni konu açın', '', $h, null, true);
     }
     private function v_duzenle($id) {
         $m = self::mesaj($id); $uid = get_current_user_id(); if (!$m || !$uid || ((int) $m->uye !== $uid && !self::mod())) return $this->v_bos();
@@ -524,7 +535,7 @@ class SXF {
         if (mb_strlen($icerik) < 2) $this->hata('Mesaj çok kısa.'); if (mb_strlen($icerik) > 20000) $this->hata('Mesaj çok uzun (en fazla 20.000 karakter).');
         global $wpdb; $simdi = self::simdi(); $onay = $this->onay_gerekli($icerik) ? 0 : 1;
         if ($is === 'yeni_konu') {
-            $b = self::bolum((int) $_POST['bolum']); if (!$b || !$b->ust || ($b->kilitli && !self::mod())) $this->hata('Bölüm bulunamadı.');
+            $b = self::bolum((int) (isset($_POST['bolum']) ? $_POST['bolum'] : 0)); if (!$b || !$b->ust || ($b->kilitli && !self::mod())) $this->hata('Lütfen konunuz için bir bölüm seçin.');
             $baslik = trim(preg_replace('/\s+/u', ' ', sanitize_text_field(wp_unslash($_POST['baslik'] ?? ''))));
             if (mb_strlen($baslik) < 5) $this->hata('Başlık en az 5 karakter olmalı.'); if (mb_strlen($baslik) > 150) $baslik = mb_substr($baslik, 0, 150);
             if (preg_match('/^[^a-zçğıöşü]*$/u', $baslik) && mb_strlen($baslik) > 12) $baslik = mb_convert_case(mb_strtolower($baslik, 'UTF-8'), MB_CASE_TITLE, 'UTF-8'); // tamamı büyük harf başlık
@@ -575,6 +586,8 @@ class SXF {
     }
     private function onay_gerekli($icerik) {
         if (self::mod()) return false; $uid = get_current_user_id(); $n = (int) get_user_meta($uid, 'sxf_mesaj', true);
+        if (self::ayar('konu_onay') && (isset($_POST['sxf_islem']) && $_POST['sxf_islem'] === 'yeni_konu')) return true;   // tüm yeni konular onaylı
+        if (self::ayar('hepsi_onay')) return true;                                                                       // tüm mesajlar onaylı
         if ((int) self::ayar('yeni_onay') > 0 && $n < (int) self::ayar('yeni_onay')) return true;           // ilk N mesaj onaylı
         $kendi = preg_replace('#\[quote[^\]]*\].*?\[/quote\]#is', '', $icerik); // alıntılanan metindeki bağlantılar sayılmaz
         if ($n < (int) self::ayar('link_esik') && preg_match('#https?://|\[url|\[img|www\.#i', $kendi)) return true; // yeni üyelerin bağlantılı mesajları
@@ -645,7 +658,7 @@ class SXF {
             if (!$alt && !$kn) $wpdb->delete($B, array('id' => $id)); wp_safe_redirect(admin_url('admin.php?page=sxf-bolum&' . ($alt || $kn ? 'hata=1' : 'ok=1'))); exit;
         }
         if ($a === 'ayar') {
-            update_option('sxf_ayar', array('link_esik' => max(0, (int) $_POST['link_esik']), 'yeni_onay' => max(0, (int) $_POST['yeni_onay']), 'yasakli' => sanitize_textarea_field(wp_unslash($_POST['yasakli'] ?? '')), 'aralik' => max(0, min(600, (int) $_POST['aralik'])), 'saatlik_konu' => max(1, (int) $_POST['saatlik_konu']), 'aciklama' => sanitize_text_field(wp_unslash($_POST['aciklama'] ?? ''))));
+            update_option('sxf_ayar', array('konu_onay' => empty($_POST['konu_onay']) ? 0 : 1, 'hepsi_onay' => empty($_POST['hepsi_onay']) ? 0 : 1, 'link_esik' => max(0, (int) $_POST['link_esik']), 'yeni_onay' => max(0, (int) $_POST['yeni_onay']), 'yasakli' => sanitize_textarea_field(wp_unslash($_POST['yasakli'] ?? '')), 'aralik' => max(0, min(600, (int) $_POST['aralik'])), 'saatlik_konu' => max(1, (int) $_POST['saatlik_konu']), 'aciklama' => sanitize_text_field(wp_unslash($_POST['aciklama'] ?? ''))));
             wp_safe_redirect(admin_url('admin.php?page=sxf-ayar&ok=1')); exit;
         }
         if ($a === 'reklam' && current_user_can('manage_options')) {
@@ -709,6 +722,7 @@ class SXF {
     public function a_ayar() {
         echo '<div class="wrap"><h1>Forum ayarları</h1>' . (isset($_GET['ok']) ? '<div class="notice notice-success"><p>Kaydedildi.</p></div>' : '') . '<form method="post">'; wp_nonce_field('sxf_a');
         echo '<table class="form-table"><tr><th>Forum açıklaması</th><td><input name="aciklama" class="large-text" value="' . esc_attr(self::ayar('aciklama')) . '"></td></tr>';
+        echo '<tr><th>Onay</th><td><label><input type="checkbox" name="konu_onay" value="1"' . checked((int) self::ayar('konu_onay'), 1, false) . '> Üyelerin açtığı <b>tüm yeni konular</b> onayımdan sonra yayımlansın</label><br><label><input type="checkbox" name="hepsi_onay" value="1"' . checked((int) self::ayar('hepsi_onay'), 1, false) . '> <b>Tüm mesajlar</b> (konu ve cevaplar) onayımdan sonra yayımlansın</label><p class="description">İkisi de kapalıyken içerik hemen yayımlanır; aşağıdaki spam kuralları yine çalışır. Yönetici ve moderatörlerin mesajları her zaman doğrudan yayımlanır.</p></td></tr>';
         echo '<tr><th>Bağlantı kısıtı</th><td>Mesaj sayısı <input type="number" name="link_esik" min="0" style="width:70px" value="' . (int) self::ayar('link_esik') . '"> ’ün altındaki üyelerin bağlantı/resim içeren mesajları onaya düşsün</td></tr>';
         echo '<tr><th>Yeni üye onayı</th><td>Her üyenin ilk <input type="number" name="yeni_onay" min="0" style="width:70px" value="' . (int) self::ayar('yeni_onay') . '"> mesajı onaya düşsün (0 = kapalı)</td></tr>';
         echo '<tr><th>Gönderim aralığı</th><td>İki mesaj arasında en az <input type="number" name="aralik" min="0" max="600" style="width:70px" value="' . (int) self::ayar('aralik') . '"> saniye</td></tr>';
@@ -788,7 +802,7 @@ class SXF_Gorunum {
 .sxf-mod{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 14px;border:1px dashed #86efac;background:#f0fdf4;border-radius:14px;margin-bottom:14px;font-size:13px}.sxf-mod>span{font-weight:800;color:#166534;margin-right:6px}.sxf-mbtn{border:1px solid #bbf7d0;background:#fff;border-radius:9px;padding:6px 10px;font-size:13px;font-weight:600;cursor:pointer}.sxf-mbtn:hover{border-color:#16a34a}.sxf-mod select{border:1px solid #bbf7d0;border-radius:9px;padding:5px;font:inherit;font-size:13px;max-width:200px}
 .sxf-yaz{padding:20px 22px}.sxf-yaz h1,.sxf-yaz h3{font-size:19px;font-weight:800;margin-bottom:12px}
 .sxf-ipucu{margin:0 0 14px;padding:12px 14px 12px 32px;background:#f8fafc;border:1px solid var(--c);border-radius:12px;color:#475569;font-size:13.5px}
-.sxf-form{display:flex;flex-direction:column;gap:12px}.sxf-bas-l{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:14px}.sxf-bas-l input,.sxf-bas-l textarea{border:1px solid var(--c);border-radius:12px;padding:11px 13px;font:inherit;font-weight:500;font-size:15px;outline:0}.sxf-bas-l input:focus,.sxf-bas-l textarea:focus{border-color:var(--a);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.sxf-form{display:flex;flex-direction:column;gap:12px}.sxf-sec{border:1px solid var(--c);border-radius:12px;padding:11px 13px;font:inherit;font-size:15px;background:#fff;max-width:520px}.sxf-not{font-weight:500;color:var(--g);font-size:12.5px}.sxf-ust-yeni{background:#eef2ff;color:#3730a3!important}.sxf-bas-l{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:14px}.sxf-bas-l input,.sxf-bas-l textarea{border:1px solid var(--c);border-radius:12px;padding:11px 13px;font:inherit;font-weight:500;font-size:15px;outline:0}.sxf-bas-l input:focus,.sxf-bas-l textarea:focus{border-color:var(--a);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
 .sxf-ed{border:1px solid var(--c);border-radius:14px;overflow:hidden;background:#fff}.sxf-ed:focus-within{border-color:var(--a);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
 .sxf-arac{display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:6px 8px;background:var(--z);border-bottom:1px solid var(--c);position:relative}.sxf-arac>button,.sxf-arac-sag button{border:0;background:transparent;min-width:34px;height:32px;border-radius:8px;cursor:pointer;font-size:15px;color:#334155;padding:0 8px}.sxf-arac>button:hover{background:#e2e8f0}.sxf-arac .ay{width:1px;height:20px;background:#d6dde8;margin:0 4px}
 .sxf-arac-sag{margin-left:auto;display:flex;gap:2px;background:#e8edf4;border-radius:10px;padding:2px}.sxf-arac-sag button{font-size:13px;font-weight:700;height:28px}.sxf-arac-sag button.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.08)}
@@ -807,6 +821,7 @@ class SXF_Gorunum {
 .sxf-liste-s{display:block;padding:12px 18px;border-bottom:1px solid #eef2f7}.sxf-liste-s:last-child{border-bottom:0}.sxf-liste-s b{display:block;font-size:14.5px}.sxf-liste-s small{color:var(--g);font-size:12.5px}.sxf-liste-s:hover b{color:var(--a)}
 .sxf-reklam{margin:6px 0 20px;padding:8px 0 4px;text-align:center;min-height:100px;overflow:hidden;clear:both}.sxf-reklam-et{display:block;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#a0aec0;margin-bottom:6px}.sxf-reklam ins{display:block;margin:0 auto}
 .sxf-kat .sxf-reklam{margin:0;padding:12px 18px 10px;border-bottom:1px solid #eef2f7;background:#fcfdff}.sxf-reklam-konu_ilk,.sxf-reklam-konu_ara{margin:4px 0 22px}
+.osc-yzt-fab{display:none!important}
 .sxf-tost{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;background:#0f172a;color:#fff;padding:11px 18px;border-radius:12px;font-weight:600;font-size:14px;box-shadow:0 18px 40px -16px rgba(0,0,0,.5)}
 @media (max-width:980px){.sxf-satir{grid-template-columns:44px minmax(0,1fr) 70px 70px}.sxf-sonh,.sxf-kat-sut span:last-child{display:none}.sxf-kat-sut{grid-template-columns:70px 70px}}
 @media (max-width:720px){
