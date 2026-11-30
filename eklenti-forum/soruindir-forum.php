@@ -204,6 +204,9 @@ class SXF {
             $s = preg_replace_callback('#\[quote(?:=([^\]]{1,80}))?\](?!.*\[quote)(.*?)\[/quote\]#is', function ($x) { $k = trim($x[1], " \"'"); return '<blockquote class="sxf-alinti">' . ($k !== '' ? '<cite>' . $k . ' yazdı:</cite>' : '') . trim($x[2]) . '</blockquote>'; }, $s);
         }
         $s = preg_replace('#\[/?(quote|b|i|u|s|url|img|list|center|right)[^\]]*\]#i', '', $s);
+        // site içi bağlantılar: nofollow yok, aynı sekmede açılır
+        $ev = preg_quote((string) wp_parse_url(home_url(), PHP_URL_HOST), '#');
+        $s = preg_replace('#<a href="(https?://(?:www\.)?' . $ev . '(?::\d+)?(?:[/?\#][^"]*)?)" rel="nofollow ugc noopener" target="_blank">#i', '<a href="$1">', $s);
         $s = nl2br($s);
         $s = preg_replace('#<br />\s*(<(?:blockquote|/blockquote|ul|/ul|li|/li|pre|div|/div)[^>]*>)#', '$1', $s);
         $s = preg_replace('#(</(?:blockquote|ul|pre|div)>|<(?:ul|blockquote)[^>]*>|</li>)\s*<br />#', '$1', $s);
@@ -661,6 +664,7 @@ class SXF {
             update_option('sxf_ayar', array('konu_onay' => empty($_POST['konu_onay']) ? 0 : 1, 'hepsi_onay' => empty($_POST['hepsi_onay']) ? 0 : 1, 'link_esik' => max(0, (int) $_POST['link_esik']), 'yeni_onay' => max(0, (int) $_POST['yeni_onay']), 'yasakli' => sanitize_textarea_field(wp_unslash($_POST['yasakli'] ?? '')), 'aralik' => max(0, min(600, (int) $_POST['aralik'])), 'saatlik_konu' => max(1, (int) $_POST['saatlik_konu']), 'aciklama' => sanitize_text_field(wp_unslash($_POST['aciklama'] ?? ''))));
             wp_safe_redirect(admin_url('admin.php?page=sxf-ayar&ok=1')); exit;
         }
+        if ($a === 'baslangic' && current_user_can('manage_options')) { $n = SXF_Baslangic::ekle(get_current_user_id()); wp_safe_redirect(admin_url('admin.php?page=sxf-ayar&eklendi=' . $n)); exit; }
         if ($a === 'reklam' && current_user_can('manage_options')) {
             $v = array('aralik' => max(2, min(20, (int) $_POST['aralik'])), 'uyeye_gizle' => empty($_POST['uyeye_gizle']) ? 0 : 1, 'yoneticiye_gizle' => empty($_POST['yoneticiye_gizle']) ? 0 : 1);
             foreach (array_keys(self::reklam_yerleri()) as $y) { $k = trim(wp_unslash(isset($_POST['r_' . $y]) ? $_POST['r_' . $y] : '')); $v[$y] = current_user_can('unfiltered_html') ? $k : wp_kses_post($k); }
@@ -720,7 +724,10 @@ class SXF {
         echo '</table><p><button class="button button-primary" name="sxf_a" value="reklam">Kaydet</button></p></form><p class="description">AdSense ana betiği (<code>adsbygoogle.js?client=ca-pub-…</code>) sitenizde zaten yüklüyse reklam kodlarına tekrar eklemenize gerek yok; eklerseniz de sorun olmaz.</p></div>';
     }
     public function a_ayar() {
-        echo '<div class="wrap"><h1>Forum ayarları</h1>' . (isset($_GET['ok']) ? '<div class="notice notice-success"><p>Kaydedildi.</p></div>' : '') . '<form method="post">'; wp_nonce_field('sxf_a');
+        echo '<div class="wrap"><h1>Forum ayarları</h1>' . (isset($_GET['ok']) ? '<div class="notice notice-success"><p>Kaydedildi.</p></div>' : '') . (isset($_GET['eklendi']) ? '<div class="notice notice-success"><p>' . (int) $_GET['eklendi'] . ' başlangıç konusu eklendi. <a href="' . esc_url(self::url()) . '" target="_blank">Foruma bak ↗</a></p></div>' : '');
+        $bk = count(SXF_Baslangic::liste());
+        echo '<div style="background:#fff;border:1px solid #c3c4c7;border-left:4px solid #2271b1;padding:12px 18px;margin:16px 0;max-width:900px"><h2 style="margin-top:0">Başlangıç konuları</h2><p>Forum boş görünmesin diye bölümlere ' . $bk . ' tartışma başlatıcı konu ekler (kurallar, tanışma, ek ders, ortak yazılılar, LGS, YKS…). Konular <b>sizin adınızla</b> açılır; sahte üye ya da sahte cevap oluşturulmaz. Daha önce eklenen başlıklar tekrar eklenmez; istemediğiniz konuyu forumda “Konuyu sil” ile kaldırabilirsiniz.</p><form method="post">' . wp_nonce_field('sxf_a', '_wpnonce', true, false) . '<button class="button button-primary" name="sxf_a" value="baslangic">Başlangıç konularını ekle</button></form></div>';
+        echo '<form method="post">'; wp_nonce_field('sxf_a');
         echo '<table class="form-table"><tr><th>Forum açıklaması</th><td><input name="aciklama" class="large-text" value="' . esc_attr(self::ayar('aciklama')) . '"></td></tr>';
         echo '<tr><th>Onay</th><td><label><input type="checkbox" name="konu_onay" value="1"' . checked((int) self::ayar('konu_onay'), 1, false) . '> Üyelerin açtığı <b>tüm yeni konular</b> onayımdan sonra yayımlansın</label><br><label><input type="checkbox" name="hepsi_onay" value="1"' . checked((int) self::ayar('hepsi_onay'), 1, false) . '> <b>Tüm mesajlar</b> (konu ve cevaplar) onayımdan sonra yayımlansın</label><p class="description">İkisi de kapalıyken içerik hemen yayımlanır; aşağıdaki spam kuralları yine çalışır. Yönetici ve moderatörlerin mesajları her zaman doğrudan yayımlanır.</p></td></tr>';
         echo '<tr><th>Bağlantı kısıtı</th><td>Mesaj sayısı <input type="number" name="link_esik" min="0" style="width:70px" value="' . (int) self::ayar('link_esik') . '"> ’ün altındaki üyelerin bağlantı/resim içeren mesajları onaya düşsün</td></tr>';
@@ -863,5 +870,6 @@ JS
     }
 }
 
+require_once __DIR__ . '/baslangic.php';
 SXF::o();
 }
