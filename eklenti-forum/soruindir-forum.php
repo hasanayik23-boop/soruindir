@@ -164,6 +164,27 @@ class SXF {
     }
 
     /* =========================================================
+     * Reklam alanları (kodlar Forum › Reklamlar'dan girilir)
+     * ========================================================= */
+    public static function reklam_yerleri() {
+        return array(
+            'ust' => array('Sayfa başı (başlık altında)', 'Ana sayfa, bölüm, konu ve arama sayfalarında başlığın hemen altında. Yatay / duyarlı reklam önerilir.'),
+            'konu_ilk' => array('Konuda ilk mesajın altı', 'En çok tıklanan yer: okuyucu sorunun altında cevaplara geçerken görür. Duyarlı ya da “in-article” reklam önerilir.'),
+            'konu_ara' => array('Konuda mesajlar arası', 'Her N mesajda bir (aşağıdan ayarlanır) cevapların arasında gösterilir.'),
+            'liste_ara' => array('Konu listesi ve kategoriler arası', 'Bölüm sayfasında 5. konudan sonra, ana sayfada 2. kategoriden sonra. “In-feed” reklam önerilir.'),
+            'alt' => array('Sayfa sonu', 'Cevap formundan ve istatistiklerden önce; sayfanın sonuna kadar okuyanlar için.'),
+        );
+    }
+    public static function reklam($yer) {
+        $r = (array) get_option('sxf_reklam', array());
+        if (empty($r[$yer]) || !trim($r[$yer])) return '';
+        if (!empty($r['uyeye_gizle']) && is_user_logged_in()) return '';
+        if (!empty($r['yoneticiye_gizle']) && self::mod()) return '';
+        return '<div class="sxf-reklam sxf-reklam-' . esc_attr($yer) . '"><span class="sxf-reklam-et">Reklam</span>' . $r[$yer] . '</div>';
+    }
+    public static function reklam_aralik() { $r = (array) get_option('sxf_reklam', array()); return max(2, (int) (isset($r['aralik']) ? $r['aralik'] : 5)); }
+
+    /* =========================================================
      * BBCode → güvenli HTML
      * ========================================================= */
     public static function bicim($m) {
@@ -326,9 +347,10 @@ class SXF {
     private function v_ana() {
         global $wpdb; $L = self::bolumler(); $h = $this->ust(array(), true);
         $h .= '<section class="sxf-hero"><div><span class="sxf-et">Topluluk</span><h1>Forum</h1><p>' . esc_html(self::ayar('aciklama')) . '</p></div><div class="sxf-hero-d">' . (is_user_logged_in() ? '<a class="sxf-btn" href="#sxf-bolumler">✍️ Yeni konu aç</a>' : '<a class="sxf-btn" href="' . esc_url(self::giris_url()) . '">Katıl ve konu aç</a>') . '<a class="sxf-btn sxf-btn-k" href="' . esc_url(self::url('son-mesajlar')) . '">🔥 Son mesajlar</a></div></section>';
-        $h .= '<div id="sxf-bolumler">';
+        $h .= self::reklam('ust') . '<div id="sxf-bolumler">'; $ks = 0;
         foreach ($L as $k) {
             if ($k->ust) continue; $alt = array_filter($L, function ($b) use ($k) { return (int) $b->ust === (int) $k->id; }); if (!$alt) continue;
+            if (++$ks === 3) $h .= self::reklam('liste_ara');
             $h .= '<section class="sxf-kutu sxf-kat" style="--r:' . esc_attr($k->renk ?: '#2563eb') . '"><header class="sxf-kat-bas"><h2><span>' . esc_html($k->ikon) . '</span>' . esc_html($k->ad) . '</h2><div class="sxf-kat-sut"><span>Konu</span><span>Mesaj</span><span>Son mesaj</span></div></header>';
             foreach ($alt as $b) {
                 $h .= '<div class="sxf-satir"><div class="sxf-ik">' . esc_html($b->ikon ?: '💬') . '</div><div class="sxf-ad"><a href="' . esc_url(self::bolum_url($b)) . '">' . esc_html($b->ad) . '</a>' . ($b->kilitli ? ' <span class="sxf-rozet">yalnızca yönetim</span>' : '') . ($b->aciklama ? '<p>' . esc_html($b->aciklama) . '</p>' : '') . '</div><div class="sxf-sayi"><b>' . number_format_i18n($b->konu_say) . '</b><span>konu</span></div><div class="sxf-sayi"><b>' . number_format_i18n($b->mesaj_say) . '</b><span>mesaj</span></div><div class="sxf-sonh">' . $this->son_hucre($b->son_mesaj) . '</div></div>';
@@ -339,7 +361,7 @@ class SXF {
         // son konular
         $son = $wpdb->get_results("SELECT * FROM " . self::t('konu') . " WHERE durum=1 ORDER BY son_tarih DESC LIMIT 8");
         if ($son) { $h .= '<section class="sxf-kutu sxf-kat" style="--r:#0ea5e9"><header class="sxf-kat-bas"><h2><span>🔥</span>Son hareketli konular</h2></header>'; foreach ($son as $k) $h .= $this->konu_satir($k, true); $h .= '</section>'; }
-        $h .= $this->alt_bilgi();
+        $h .= self::reklam('alt') . $this->alt_bilgi();
         $this->sayfa('Forum', self::ayar('aciklama'), self::url(), $h, array('@context' => 'https://schema.org', '@type' => 'CollectionPage', 'name' => 'Forum', 'url' => self::url(), 'description' => self::ayar('aciklama')));
     }
     private function konu_satir($k, $bolum_goster = false) {
@@ -357,11 +379,11 @@ class SXF {
         $kat = self::bolum($b->ust); $acabilir = is_user_logged_in() && (!$b->kilitli || $mod);
         $h = $this->ust(array(array($kat ? $kat->ad : '', ''), array($b->ad, '')));
         $h .= '<section class="sxf-bb"><div class="sxf-bb-ik">' . esc_html($b->ikon ?: '💬') . '</div><div><h1>' . esc_html($b->ad) . '</h1>' . ($b->aciklama ? '<p>' . esc_html($b->aciklama) . '</p>' : '') . '<small>' . number_format_i18n($b->konu_say) . ' konu · ' . number_format_i18n($b->mesaj_say) . ' mesaj</small></div><div class="sxf-bb-d">' . ($acabilir ? '<a class="sxf-btn" href="' . esc_url(self::url($b->slug . '/yeni-konu')) . '">✍️ Yeni konu aç</a>' : (!is_user_logged_in() ? '<a class="sxf-btn" href="' . esc_url(self::giris_url()) . '">Konu açmak için giriş yapın</a>' : '')) . '</div></section>';
-        $taban = self::bolum_url($b); $h .= $this->sayfalama($top, self::KONU_SAYFA, $s, $taban);
+        $taban = self::bolum_url($b); $h .= self::reklam('ust') . $this->sayfalama($top, self::KONU_SAYFA, $s, $taban);
         $h .= '<section class="sxf-kutu sxf-kat" style="--r:' . esc_attr($kat && $kat->renk ? $kat->renk : '#2563eb') . '"><header class="sxf-kat-bas"><h2>Konular</h2><div class="sxf-kat-sut"><span>Cevap</span><span>Görüntü</span><span>Son mesaj</span></div></header>';
         if (!$l) $h .= '<div class="sxf-bosluk"><div class="sxf-bos-ik">🌱</div><p>Bu bölümde henüz konu yok. İlk konuyu siz açın!</p></div>';
-        $sabit = false; foreach ($l as $k) { if ($sabit && !$k->sabit) $h .= '<div class="sxf-ayrac">Konular</div>'; $sabit = (bool) $k->sabit; $h .= $this->konu_satir($k); }
-        $h .= '</section>' . $this->sayfalama($top, self::KONU_SAYFA, $s, $taban);
+        $sabit = false; $i = 0; foreach ($l as $k) { if ($sabit && !$k->sabit) $h .= '<div class="sxf-ayrac">Konular</div>'; $sabit = (bool) $k->sabit; $h .= $this->konu_satir($k); if (++$i === 5 && count($l) > 7) $h .= self::reklam('liste_ara'); }
+        $h .= '</section>' . $this->sayfalama($top, self::KONU_SAYFA, $s, $taban) . self::reklam('alt');
         $this->sayfa($b->ad . ($s > 1 ? ' – Sayfa ' . $s : '') . ' – Forum', $b->aciklama ?: ($b->ad . ' hakkında sorular, deneyimler ve paylaşımlar.'), $s > 1 ? add_query_arg('s', $s, $taban) : $taban, $h);
     }
     private function v_konu($id, $s, $parca) {
@@ -379,10 +401,11 @@ class SXF {
         $h = $this->ust(array(array($kat ? $kat->ad : '', ''), array($b ? $b->ad : '', $b ? self::bolum_url($b) : ''), array(mb_strimwidth($k->baslik, 0, 60, '…'), '')));
         $h .= '<section class="sxf-kb"><div><h1>' . ($k->sabit ? '<span class="sxf-rozet s">Sabit</span> ' : '') . ($k->kilitli ? '<span class="sxf-rozet k">🔒 Kilitli</span> ' : '') . esc_html($k->baslik) . '</h1><small>' . esc_html(self::uye($k->uye)->ad) . ' başlattı · ' . esc_html(self::tam_tarih($k->tarih)) . ' · ' . number_format_i18n($k->cevap) . ' cevap · ' . number_format_i18n($k->goruntu) . ' görüntülenme</small></div><div class="sxf-bb-d">' . ($uid && (!$k->kilitli || $mod) ? '<a class="sxf-btn" href="#sxf-cevap">↩ Cevap yaz</a>' : '') . '</div></section>';
         if ($mod) $h .= $this->mod_cubuk($k);
-        $h .= $this->sayfalama($top, self::MESAJ_SAYFA, $s, $taban);
-        $sira = ($s - 1) * self::MESAJ_SAYFA;
-        foreach ($l as $m) $h .= $this->mesaj_html($m, $k, ++$sira, in_array((int) $m->id, $benim, true));
-        $h .= $this->sayfalama($top, self::MESAJ_SAYFA, $s, $taban);
+        $h .= $this->sayfalama($top, self::MESAJ_SAYFA, $s, $taban) . self::reklam('ust');
+        $sira = ($s - 1) * self::MESAJ_SAYFA; $ar = self::reklam_aralik(); $i = 0;
+        foreach ($l as $m) { $h .= $this->mesaj_html($m, $k, ++$sira, in_array((int) $m->id, $benim, true)); $i++;
+            if ($i < count($l)) { if ($sira === 1) $h .= self::reklam('konu_ilk'); elseif ($i % $ar === 0) $h .= self::reklam('konu_ara'); } elseif ($sira === 1) $h .= self::reklam('konu_ilk'); }
+        $h .= $this->sayfalama($top, self::MESAJ_SAYFA, $s, $taban) . self::reklam('alt');
         if ($k->kilitli && !$mod) $h .= '<div class="sxf-kutu sxf-bosluk"><p>🔒 Bu konu kilitlendi; yeni cevap yazılamaz.</p></div>';
         elseif (!$uid) $h .= '<div class="sxf-kutu sxf-bosluk sxf-katil"><div class="sxf-bos-ik">💬</div><h3>Tartışmaya katılın</h3><p>Cevap yazmak için giriş yapın ya da ücretsiz üye olun.</p><a class="sxf-btn" href="' . esc_url(self::giris_url()) . '">Giriş yap / Üye ol</a></div>';
         else $h .= '<section class="sxf-kutu sxf-yaz" id="sxf-cevap"><h3>↩ Cevap yaz</h3>' . $this->editor('cevap', '', array('konu' => $k->id)) . '</section>';
@@ -405,12 +428,12 @@ class SXF {
         $h .= '<div class="sxf-icerik">' . self::bicim($m->icerik) . '</div>';
         if ($m->duzenleyen) $h .= '<p class="sxf-duz">✎ ' . esc_html(self::uye($m->duzenleyen)->ad) . ' tarafından ' . esc_html(self::once($m->duzenleme)) . ' düzenlendi</p>';
         if ($u->imza) $h .= '<div class="sxf-imza">' . self::bicim($u->imza) . '</div>';
-        $h .= '<footer class="sxf-malt"><button type="button" class="sxf-begen' . ($begendim ? ' on' : '') . '" data-begen="' . (int) $m->id . '"' . (!$uid || $kendi ? ' disabled' : '') . ' title="' . ($kendi ? 'Kendi mesajınızı beğenemezsiniz' : 'Beğen') . '">👍 <span>' . (int) $m->begeni . '</span></button><div class="sxf-malt-sag">';
+        $h .= '<div class="sxf-malt"><button type="button" class="sxf-begen' . ($begendim ? ' on' : '') . '" data-begen="' . (int) $m->id . '"' . (!$uid || $kendi ? ' disabled' : '') . ' title="' . ($kendi ? 'Kendi mesajınızı beğenemezsiniz' : 'Beğen') . '">👍 <span>' . (int) $m->begeni . '</span></button><div class="sxf-malt-sag">';
         if ($uid && (!$k->kilitli || $mod)) $h .= '<button type="button" class="sxf-l" data-alinti="' . (int) $m->id . '" data-ad="' . esc_attr($u->ad) . '">❝ Alıntıla</button>';
         if ($kendi || $mod) $h .= '<a class="sxf-l" href="' . esc_url(self::url('duzenle/' . $m->id)) . '">✎ Düzenle</a>';
         if ($mod) { if ($m->durum == 0) $h .= '<form method="post" class="sxf-satirici">' . wp_nonce_field('sxf_mod', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="mesaj_onay"><input type="hidden" name="mesaj" value="' . (int) $m->id . '"><button class="sxf-l ok">✓ Onayla</button></form>'; if ((int) $m->id !== (int) $k->ilk_mesaj) $h .= '<form method="post" class="sxf-satirici" data-onay="Mesaj silinsin mi?">' . wp_nonce_field('sxf_mod', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="mesaj_sil"><input type="hidden" name="mesaj" value="' . (int) $m->id . '"><button class="sxf-l sil">🗑 Sil</button></form>'; }
         if ($uid && !$kendi) $h .= '<button type="button" class="sxf-l" data-sikayet="' . (int) $m->id . '">⚑ Bildir</button>';
-        $h .= '</div></footer><textarea hidden class="sxf-ham" data-ham="' . (int) $m->id . '">' . esc_textarea($m->icerik) . '</textarea></div></article>';
+        $h .= '</div></div><textarea hidden class="sxf-ham" data-ham="' . (int) $m->id . '">' . esc_textarea($m->icerik) . '</textarea></div></article>';
         return $h;
     }
     /** imzalı zaman damgası: formun en az birkaç saniye açık kalmasını şart koşar (bot önlemi) */
@@ -451,8 +474,8 @@ class SXF {
             $top = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(DISTINCT k.id) FROM $K k JOIN $M m ON m.konu=k.id AND m.durum=1 WHERE k.durum=1 AND (k.baslik LIKE %s OR m.icerik LIKE %s)", $like, $like));
             $l = $wpdb->get_results($wpdb->prepare("SELECT DISTINCT k.* FROM $K k JOIN $M m ON m.konu=k.id AND m.durum=1 WHERE k.durum=1 AND (k.baslik LIKE %s OR m.icerik LIKE %s) ORDER BY (k.baslik LIKE %s) DESC, k.son_tarih DESC LIMIT %d OFFSET %d", $like, $like, $like, self::KONU_SAYFA, ($s - 1) * self::KONU_SAYFA));
             $taban = add_query_arg('q', rawurlencode($q), self::url('ara'));
-            $h .= '<p class="sxf-sonuc-say">' . number_format_i18n($top) . ' konu bulundu.</p>' . '<section class="sxf-kutu sxf-kat" style="--r:#2563eb">';
-            foreach ($l as $k) $h .= $this->konu_satir($k, true);
+            $h .= '<p class="sxf-sonuc-say">' . number_format_i18n($top) . ' konu bulundu.</p>' . self::reklam('ust') . '<section class="sxf-kutu sxf-kat" style="--r:#2563eb">';
+            $i = 0; foreach ($l as $k) { $h .= $this->konu_satir($k, true); if (++$i === 5 && count($l) > 7) $h .= self::reklam('liste_ara'); }
             if (!$l) $h .= '<div class="sxf-bosluk"><p>Sonuç bulunamadı. Farklı kelimelerle deneyin ya da yeni bir konu açın.</p></div>';
             $h .= '</section>' . $this->sayfalama($top, self::KONU_SAYFA, $s, $taban);
         }
@@ -462,7 +485,7 @@ class SXF {
         global $wpdb; $K = self::t('konu'); $top = min(200, (int) $wpdb->get_var("SELECT COUNT(*) FROM $K WHERE durum=1"));
         $l = $wpdb->get_results($wpdb->prepare("SELECT * FROM $K WHERE durum=1 ORDER BY son_tarih DESC LIMIT %d OFFSET %d", self::KONU_SAYFA, ($s - 1) * self::KONU_SAYFA));
         $h = $this->ust(array(array('Son mesajlar', ''))) . '<section class="sxf-bb"><div class="sxf-bb-ik">🔥</div><div><h1>Son mesajlar</h1><p>Forumda en son cevap yazılan konular</p></div></section><section class="sxf-kutu sxf-kat" style="--r:#ea580c"><header class="sxf-kat-bas"><h2>Konular</h2><div class="sxf-kat-sut"><span>Cevap</span><span>Görüntü</span><span>Son mesaj</span></div></header>';
-        foreach ($l as $k) $h .= $this->konu_satir($k, true); if (!$l) $h .= '<div class="sxf-bosluk"><p>Henüz konu açılmadı.</p></div>';
+        $i = 0; foreach ($l as $k) { $h .= $this->konu_satir($k, true); if (++$i === 5 && count($l) > 7) $h .= self::reklam('liste_ara'); } if (!$l) $h .= '<div class="sxf-bosluk"><p>Henüz konu açılmadı.</p></div>';
         $h .= '</section>' . $this->sayfalama($top, self::KONU_SAYFA, $s, self::url('son-mesajlar'));
         $this->sayfa('Son mesajlar – Forum', 'Forumda en son cevap yazılan konular.', self::url('son-mesajlar'), $h, null, $s > 1);
     }
@@ -605,6 +628,7 @@ class SXF {
         add_submenu_page('sxf-onay', 'Onay ve bildirimler', 'Onay ve bildirimler', 'moderate_comments', 'sxf-onay', array($this, 'a_onay'));
         add_submenu_page('sxf-onay', 'Bölümler', 'Bölümler', 'manage_options', 'sxf-bolum', array($this, 'a_bolum'));
         add_submenu_page('sxf-onay', 'Ayarlar', 'Ayarlar', 'manage_options', 'sxf-ayar', array($this, 'a_ayar'));
+        add_submenu_page('sxf-onay', 'Reklamlar', 'Reklamlar', 'manage_options', 'sxf-reklam', array($this, 'a_reklam'));
     }
     public function admin_islem() {
         if (empty($_POST['sxf_a']) || !current_user_can('moderate_comments')) return; check_admin_referer('sxf_a'); global $wpdb; $a = sanitize_key($_POST['sxf_a']); $B = self::t('bolum');
@@ -623,6 +647,11 @@ class SXF {
         if ($a === 'ayar') {
             update_option('sxf_ayar', array('link_esik' => max(0, (int) $_POST['link_esik']), 'yeni_onay' => max(0, (int) $_POST['yeni_onay']), 'yasakli' => sanitize_textarea_field(wp_unslash($_POST['yasakli'] ?? '')), 'aralik' => max(0, min(600, (int) $_POST['aralik'])), 'saatlik_konu' => max(1, (int) $_POST['saatlik_konu']), 'aciklama' => sanitize_text_field(wp_unslash($_POST['aciklama'] ?? ''))));
             wp_safe_redirect(admin_url('admin.php?page=sxf-ayar&ok=1')); exit;
+        }
+        if ($a === 'reklam' && current_user_can('manage_options')) {
+            $v = array('aralik' => max(2, min(20, (int) $_POST['aralik'])), 'uyeye_gizle' => empty($_POST['uyeye_gizle']) ? 0 : 1, 'yoneticiye_gizle' => empty($_POST['yoneticiye_gizle']) ? 0 : 1);
+            foreach (array_keys(self::reklam_yerleri()) as $y) { $k = trim(wp_unslash(isset($_POST['r_' . $y]) ? $_POST['r_' . $y] : '')); $v[$y] = current_user_can('unfiltered_html') ? $k : wp_kses_post($k); }
+            update_option('sxf_reklam', $v, false); wp_safe_redirect(admin_url('admin.php?page=sxf-reklam&ok=1')); exit;
         }
         if ($a === 'onay' || $a === 'sil') {
             foreach (array_map('intval', (array) ($_POST['m'] ?? array())) as $mid) {
@@ -666,6 +695,16 @@ class SXF {
         echo '<input type="hidden" name="id" value="' . (int) $v->id . '"><table class="form-table"><tr><th>Üst kategori</th><td><select name="ust"><option value="0">— Yok (bu bir kategori) —</option>';
         foreach ($L as $k) if (!$k->ust) echo '<option value="' . (int) $k->id . '"' . selected($v->ust, $k->id, false) . '>' . esc_html($k->ad) . '</option>';
         echo '</select></td></tr><tr><th>Ad</th><td><input name="ad" class="regular-text" required value="' . esc_attr($v->ad) . '">' . ($duz ? ' <label><input type="checkbox" name="slug_yenile" value="1"> Adresi yeni ada göre değiştir</label>' : '') . '</td></tr><tr><th>Açıklama</th><td><input name="aciklama" class="large-text" value="' . esc_attr($v->aciklama) . '"></td></tr><tr><th>Simge (emoji)</th><td><input name="ikon" size="4" value="' . esc_attr($v->ikon) . '"></td></tr><tr><th>Renk (kategori)</th><td><input name="renk" type="color" value="' . esc_attr($v->renk ?: '#2563eb') . '"></td></tr><tr><th>Sıra</th><td><input name="sira" type="number" value="' . (int) $v->sira . '"></td></tr><tr><th>Konu açma</th><td><label><input type="checkbox" name="kilitli" value="1"' . checked($v->kilitli, 1, false) . '> Yalnızca yönetici/moderatör konu açabilsin (ör. Duyurular)</label></td></tr></table><p><button class="button button-primary" name="sxf_a" value="bolum_kaydet">Kaydet</button>' . ($duz ? ' <a class="button" href="' . esc_url(admin_url('admin.php?page=sxf-bolum')) . '">Vazgeç</a>' : '') . '</p></form></div>';
+    }
+    public function a_reklam() {
+        $r = (array) get_option('sxf_reklam', array());
+        echo '<div class="wrap"><h1>Forum reklamları</h1>' . (isset($_GET['ok']) ? '<div class="notice notice-success"><p>Kaydedildi.</p></div>' : '') . '<p>Her alana AdSense reklam biriminin kodunu olduğu gibi yapıştırın (<code>&lt;ins class="adsbygoogle"…&gt;</code> ve <code>(adsbygoogle = window.adsbygoogle || []).push({});</code> satırları). Boş bıraktığınız alanda reklam gösterilmez. Reklam alanları mesaj ve düğmelerden boşlukla ayrılır; yanlışlıkla tıklamayı önlemek için “Reklam” etiketi eklenir.</p>';
+        if (!current_user_can('unfiltered_html')) echo '<div class="notice notice-warning"><p>Hesabınızın betik kodu kaydetme yetkisi yok; reklam kodları kaydedilirken temizlenebilir.</p></div>';
+        echo '<form method="post">'; wp_nonce_field('sxf_a'); echo '<table class="form-table">';
+        foreach (self::reklam_yerleri() as $y => $d) echo '<tr><th>' . esc_html($d[0]) . '</th><td><textarea name="r_' . esc_attr($y) . '" rows="6" class="large-text code" placeholder="&lt;ins class=&quot;adsbygoogle&quot; …&gt;&lt;/ins&gt;">' . esc_textarea(isset($r[$y]) ? $r[$y] : '') . '</textarea><p class="description">' . esc_html($d[1]) . '</p></td></tr>';
+        echo '<tr><th>Mesajlar arası sıklık</th><td>Her <input type="number" name="aralik" min="2" max="20" style="width:70px" value="' . (int) self::reklam_aralik() . '"> mesajda bir</td></tr>';
+        echo '<tr><th>Gösterim</th><td><label><input type="checkbox" name="yoneticiye_gizle" value="1"' . checked(!empty($r['yoneticiye_gizle']), true, false) . '> Yönetici ve moderatörlere gösterme (kendi tıklamalarınızı önler)</label><br><label><input type="checkbox" name="uyeye_gizle" value="1"' . checked(!empty($r['uyeye_gizle']), true, false) . '> Giriş yapmış üyelere gösterme</label></td></tr>';
+        echo '</table><p><button class="button button-primary" name="sxf_a" value="reklam">Kaydet</button></p></form><p class="description">AdSense ana betiği (<code>adsbygoogle.js?client=ca-pub-…</code>) sitenizde zaten yüklüyse reklam kodlarına tekrar eklemenize gerek yok; eklerseniz de sorun olmaz.</p></div>';
     }
     public function a_ayar() {
         echo '<div class="wrap"><h1>Forum ayarları</h1>' . (isset($_GET['ok']) ? '<div class="notice notice-success"><p>Kaydedildi.</p></div>' : '') . '<form method="post">'; wp_nonce_field('sxf_a');
@@ -766,6 +805,8 @@ class SXF_Gorunum {
 .sxf-profil{display:flex;gap:22px;align-items:center;padding:24px;flex-wrap:wrap}.sxf-profil>div{flex:1;min-width:260px}.sxf-profil h1{font-size:26px;font-weight:800;margin-bottom:6px}.sxf-profil .sxf-ist-sayi{margin-top:14px}
 .sxf-iki{display:grid;grid-template-columns:1fr 1fr;gap:16px}.sxf-iki .sxf-kutu{margin-bottom:0}
 .sxf-liste-s{display:block;padding:12px 18px;border-bottom:1px solid #eef2f7}.sxf-liste-s:last-child{border-bottom:0}.sxf-liste-s b{display:block;font-size:14.5px}.sxf-liste-s small{color:var(--g);font-size:12.5px}.sxf-liste-s:hover b{color:var(--a)}
+.sxf-reklam{margin:6px 0 20px;padding:8px 0 4px;text-align:center;min-height:100px;overflow:hidden;clear:both}.sxf-reklam-et{display:block;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#a0aec0;margin-bottom:6px}.sxf-reklam ins{display:block;margin:0 auto}
+.sxf-kat .sxf-reklam{margin:0;padding:12px 18px 10px;border-bottom:1px solid #eef2f7;background:#fcfdff}.sxf-reklam-konu_ilk,.sxf-reklam-konu_ara{margin:4px 0 22px}
 .sxf-tost{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;background:#0f172a;color:#fff;padding:11px 18px;border-radius:12px;font-weight:600;font-size:14px;box-shadow:0 18px 40px -16px rgba(0,0,0,.5)}
 @media (max-width:980px){.sxf-satir{grid-template-columns:44px minmax(0,1fr) 70px 70px}.sxf-sonh,.sxf-kat-sut span:last-child{display:none}.sxf-kat-sut{grid-template-columns:70px 70px}}
 @media (max-width:720px){
