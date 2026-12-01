@@ -60,6 +60,7 @@ class SXF_Ek {
             $kalan = count(self::kuyruk());
             if ($kalan <= 3 && !$a['uyarildi']) { $a = self::ayar(); $a['uyarildi'] = 1; update_option('sxf_oto', $a, false); wp_mail(get_option('admin_email'), 'Forum: otomatik konu kuyruğu bitmek üzere', 'Otomatik açılacak ' . $kalan . ' konu kaldı. Yönetim panelinde Forum › Otomatik konular sayfasından yeni konu ekleyebilirsiniz: ' . admin_url('admin.php?page=sxf-oto')); }
         }
+        if (class_exists('SXF_Sc')) { $sc = SXF_Sc::ayar(); if ($sc['acik'] && post_type_exists('osc_soru') && self::gun_uygun((int) $sc['hafta']) && get_option('sxf_sc_son') !== wp_date('Y-m-d')) { update_option('sxf_sc_son', wp_date('Y-m-d'), false); SXF_Sc::siradaki(); } }
         if ((int) wp_date('N') === 1 && get_option('sxf_ozet_son') !== wp_date('o-W')) { update_option('sxf_ozet_son', wp_date('o-W'), false); self::haftalik_ozet(); }
     }
     /** haftalık özet: yalnızca profilinden isteyen üyelere */
@@ -79,6 +80,9 @@ class SXF_Ek {
         if ($i === 'ekle') { $b = SXF::bolum((int) $_POST['bolum']); $bs = mb_substr(trim(sanitize_text_field(wp_unslash($_POST['baslik'] ?? ''))), 0, 150); $ic = trim(sanitize_textarea_field(wp_unslash($_POST['icerik'] ?? '')));
             if ($b && $b->ust && mb_strlen($bs) >= 5 && mb_strlen($ic) >= 10) { $a['kendi'][] = array($b->slug, $bs, $ic, 1); $a['uyarildi'] = 0; } }
         if ($i === 'sil') { $n = (int) $_POST['n']; $q = self::kuyruk(); if (isset($q[$n])) { if (!empty($q[$n][3])) { array_splice($a['kendi'], $n, 1); } else $a['kullanilan'][] = md5($q[$n][1]); } }
+        if ($i === 'sc_ayar') { $c = SXF_Sc::ayar(); $c['acik'] = empty($_POST['sc_acik']) ? 0 : 1; $c['hafta'] = max(1, min(5, (int) $_POST['sc_hafta'])); $c['uye'] = (int) $_POST['sc_uye']; update_option('sxf_sc', $c, false); wp_safe_redirect(admin_url('admin.php?page=sxf-oto&ok=1#sc')); exit; }
+        if ($i === 'sc_alti') { $id = 0; for ($j = 0; $j < 6; $j++) { $x = SXF_Sc::siradaki(); if ($x) $id = $x; } wp_safe_redirect(admin_url('admin.php?page=sxf-oto&sc=' . (int) $id . '#sc')); exit; }
+        if ($i === 'sc_simdi') { $id = SXF_Sc::siradaki(); wp_safe_redirect(admin_url('admin.php?page=sxf-oto&sc=' . (int) $id . '#sc')); exit; }
         if ($i === 'simdi') { update_option('sxf_oto', $a, false); $kid = self::siradaki_ac(); wp_safe_redirect(admin_url('admin.php?page=sxf-oto&acildi=' . (int) $kid)); exit; }
         update_option('sxf_oto', $a, false); wp_safe_redirect(admin_url('admin.php?page=sxf-oto&ok=1')); exit;
     }
@@ -98,7 +102,7 @@ class SXF_Ek {
         if (!$q) echo '<tr><td colspan="4">Kuyruk boş. Aşağıdan konu ekleyin.</td></tr>';
         echo '</tbody></table><h2>Kuyruğa konu ekle</h2><form method="post" style="background:#fff;border:1px solid #c3c4c7;padding:4px 20px 12px;max-width:900px">'; wp_nonce_field('sxf_oto');
         echo '<table class="form-table"><tr><th>Bölüm</th><td><select name="bolum">'; foreach (SXF::bolumler() as $b) if ($b->ust) echo '<option value="' . (int) $b->id . '">' . esc_html($b->ad) . '</option>'; echo '</select></td></tr>';
-        echo '<tr><th>Başlık</th><td><input name="baslik" class="large-text" maxlength="150"></td></tr><tr><th>İçerik</th><td><textarea name="icerik" rows="7" class="large-text" placeholder="[b]kalın[/b], [list][*]madde[/list], [url=https://…]bağlantı[/url] kullanabilirsiniz"></textarea></td></tr></table><p><button class="button button-primary" name="sxf_oto" value="ekle">Kuyruğa ekle</button></p></form></div>';
+        echo '<tr><th>Başlık</th><td><input name="baslik" class="large-text" maxlength="150"></td></tr><tr><th>İçerik</th><td><textarea name="icerik" rows="7" class="large-text" placeholder="[b]kalın[/b], [list][*]madde[/list], [url=https://…]bağlantı[/url] kullanabilirsiniz"></textarea></td></tr></table><p><button class="button button-primary" name="sxf_oto" value="ekle">Kuyruğa ekle</button></p></form>' . SXF_Sc::yonetim($gun, $adminler) . '</div>';
     }
 
     /* ---------------- sayfa altı kutusu ---------------- */
@@ -107,6 +111,7 @@ class SXF_Ek {
         $h = ' ' . $yol . ' ';
         if (is_singular()) { $p = get_queried_object(); if ($p) { $h .= ' ' . $p->post_name . ' ' . SXF::slug($p->post_title); foreach ((array) get_the_category($p->ID) as $c) $h .= ' ' . $c->slug; } }
         elseif (is_category() || is_tag() || is_tax()) { $t = get_queried_object(); if ($t && isset($t->slug)) $h .= ' ' . $t->slug; }
+        if (preg_match('#(^|[^0-9])(1[0-2]|[1-9])-sinif#', $h, $m)) { $b = SXF::bolum_slug($m[2] . '-sinif'); if ($b && $b->konu_say >= 2) return $b; }
         $harita = array(
             'lgs' => array('lgs'), 'yks' => array('yks', 'tyt', 'ayt', 'ydt', 'universite'), 'kpss-ales-dgs-ve-diger-sinavlar' => array('kpss', 'ales', 'dgs', 'msu', 'yds', 'ekpss', 'aof', 'tus', 'dus', 'ehliyet'),
             'atama-tayin-ve-sinavlar' => array('ags', 'ekys', 'atama', 'tayin', 'norm'), 'mevzuat-ve-ozluk-haklari' => array('ek-ders', 'maas', 'izin', 'ozluk', 'mevzuat', 'yonetmelik'),
