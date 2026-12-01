@@ -20,6 +20,14 @@ class SXF {
     private function __construct() {
         add_action('init', array($this, 'kur'), 5);
         add_action('template_redirect', array($this, 'yonlendir'), 1);
+        // forum adresleri için gerçek bir WordPress kuralı: “sayfa bulunamadı” sayılmaz, 404 yönlendirme eklentileri (anasayfaya / benzer yazıya) devreye girmez
+        add_action('init', function () {
+            add_rewrite_tag('%sxf%', '(.*)');
+            add_rewrite_rule('^' . SXF::YOL . '/?$', 'index.php?sxf=ana', 'top');
+            add_rewrite_rule('^' . SXF::YOL . '/(.+?)/?$', 'index.php?sxf=$matches[1]', 'top');
+            if (get_option('sxf_kural') !== '2') { flush_rewrite_rules(false); update_option('sxf_kural', '2'); }
+        }, 6);
+        add_filter('query_vars', function ($v) { $v[] = 'sxf'; return $v; });
         // forum adresleri WordPress için “bulunamadı” sayılmasın; benzer yazıya otomatik yönlendirme (ör. /forum/ilkokul/ → …ilkokul… yazısı) yapılmasın
         add_filter('pre_handle_404', function ($d) { return SXF::o()->forum_mu() ? true : $d; }, 1);
         add_filter('redirect_canonical', function ($u) { return SXF::o()->forum_mu() ? false : $u; }, 1);
