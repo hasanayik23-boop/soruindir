@@ -424,7 +424,7 @@ class SXF {
         $h .= '</div>';
         // son konular
         $son = $wpdb->get_results("SELECT * FROM " . self::t('konu') . " WHERE durum=1 ORDER BY son_tarih DESC LIMIT 8");
-        if ($son) { $h .= '<section class="sxf-kutu sxf-kat" style="--r:#0ea5e9"><header class="sxf-kat-bas"><h2><span>🔥</span>Son hareketli konular</h2></header>'; foreach ($son as $k) $h .= $this->konu_satir($k, true); $h .= '</section>'; }
+        if ($son) { $h .= '<section class="sxf-kutu sxf-kat" style="--r:#0ea5e9"><header class="sxf-kat-bas"><h2><span>🔥</span>Son hareketli konular</h2><div class="sxf-kat-sut"><span>Cevap</span><span>Görüntü</span><span>Son mesaj</span></div></header>'; foreach ($son as $k) $h .= $this->konu_satir($k, true); $h .= '</section>'; }
         $h .= self::reklam('alt') . $this->alt_bilgi();
         $this->sayfa('Forum', self::ayar('aciklama'), self::url(), $h, array('@context' => 'https://schema.org', '@type' => 'CollectionPage', 'name' => 'Forum', 'url' => self::url(), 'description' => self::ayar('aciklama')));
     }
@@ -475,7 +475,7 @@ class SXF {
         else $h .= '<section class="sxf-kutu sxf-yaz" id="sxf-cevap"><h3>↩ Cevap yaz</h3>' . $this->editor('cevap', '', array('konu' => $k->id)) . '</section>';
         // benzer konular
         $bz = $wpdb->get_results($wpdb->prepare("SELECT * FROM " . self::t('konu') . " WHERE bolum=%d AND durum=1 AND id<>%d ORDER BY son_tarih DESC LIMIT 5", $k->bolum, $k->id));
-        if ($bz) { $h .= '<section class="sxf-kutu sxf-kat" style="--r:#64748b"><header class="sxf-kat-bas"><h2>Bu bölümdeki diğer konular</h2></header>'; foreach ($bz as $x) $h .= $this->konu_satir($x); $h .= '</section>'; }
+        if ($bz) { $h .= '<section class="sxf-kutu sxf-kat" style="--r:#64748b"><header class="sxf-kat-bas"><h2>Bu bölümdeki diğer konular</h2><div class="sxf-kat-sut"><span>Cevap</span><span>Görüntü</span><span>Son mesaj</span></div></header>'; foreach ($bz as $x) $h .= $this->konu_satir($x); $h .= '</section>'; }
         $ilk = $l ? $l[0] : self::mesaj($k->ilk_mesaj); $ac = $ilk ? self::ozet($ilk->icerik, 155) : $k->baslik;
         $ld = array('@context' => 'https://schema.org', '@type' => 'DiscussionForumPosting', 'headline' => $k->baslik, 'url' => $taban, 'datePublished' => gmdate('c', strtotime($k->tarih . ' UTC')), 'author' => array('@type' => 'Person', 'name' => self::uye($k->uye)->ad, 'url' => self::uye_url($k->uye)), 'text' => $ilk ? self::ozet($ilk->icerik, 500) : '', 'interactionStatistic' => array(array('@type' => 'InteractionCounter', 'interactionType' => 'https://schema.org/CommentAction', 'userInteractionCount' => (int) $k->cevap), array('@type' => 'InteractionCounter', 'interactionType' => 'https://schema.org/ViewAction', 'userInteractionCount' => (int) $k->goruntu)));
         $this->sayfa($k->baslik . ($s > 1 ? ' – Sayfa ' . $s : ''), $ac, $s > 1 ? add_query_arg('s', $s, $taban) : $taban, $h, $ld, $k->durum != 1);
@@ -576,7 +576,7 @@ class SXF {
             $top = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(DISTINCT k.id) FROM $K k JOIN $M m ON m.konu=k.id AND m.durum=1 WHERE k.durum=1 AND (k.baslik LIKE %s OR m.icerik LIKE %s)", $like, $like));
             $l = $wpdb->get_results($wpdb->prepare("SELECT DISTINCT k.* FROM $K k JOIN $M m ON m.konu=k.id AND m.durum=1 WHERE k.durum=1 AND (k.baslik LIKE %s OR m.icerik LIKE %s) ORDER BY (k.baslik LIKE %s) DESC, k.son_tarih DESC LIMIT %d OFFSET %d", $like, $like, $like, self::KONU_SAYFA, ($s - 1) * self::KONU_SAYFA));
             $taban = add_query_arg('q', rawurlencode($q), self::url('ara'));
-            $h .= '<p class="sxf-sonuc-say">' . number_format_i18n($top) . ' konu bulundu.</p>' . self::reklam('ust') . '<section class="sxf-kutu sxf-kat" style="--r:#2563eb">';
+            $h .= '<p class="sxf-sonuc-say">' . number_format_i18n($top) . ' konu bulundu.</p>' . self::reklam('ust') . '<section class="sxf-kutu sxf-kat" style="--r:#2563eb"><header class="sxf-kat-bas"><h2>Sonuçlar</h2><div class="sxf-kat-sut"><span>Cevap</span><span>Görüntü</span><span>Son mesaj</span></div></header>';
             $i = 0; foreach ($l as $k) { $h .= $this->konu_satir($k, true); if (++$i === 5 && count($l) > 7) $h .= self::reklam('liste_ara'); }
             if (!$l) $h .= '<div class="sxf-bosluk"><p>Sonuç bulunamadı. Farklı kelimelerle deneyin ya da yeni bir konu açın.</p></div>';
             $h .= '</section>' . $this->sayfalama($top, self::KONU_SAYFA, $s, $taban);
@@ -906,7 +906,7 @@ class SXF_Gorunum {
 .sxf-satir{display:grid;grid-template-columns:48px minmax(0,1fr) 80px 80px 250px;gap:0 12px;align-items:center;padding:13px 18px;border-bottom:1px solid #eef2f7;transition:background .15s}.sxf-satir:last-child{border-bottom:0}.sxf-satir:hover{background:#fafcff}
 .sxf-ik{width:42px;height:42px;border-radius:12px;background:#f1f5fb;display:grid;place-items:center;font-size:21px}.sxf-ik.k{background:#f5f7fb;font-size:18px}
 .sxf-ad a{font-weight:700;font-size:15.5px;color:var(--k)}.sxf-ad>a:hover{color:var(--a)}.sxf-ad p{color:var(--g);font-size:13.2px;margin-top:2px}.sxf-ad p a{font-weight:600;font-size:13px;color:#475569}
-.sxf-sayi{text-align:center}.sxf-sayi b{display:block;font-size:15px}.sxf-sayi span{display:none;font-size:12px;color:var(--g)}
+.sxf-sayi{text-align:center}.sxf-sayi b{display:block;font-size:15px}.sxf-sayi span{display:block;font-size:11px;color:#94a3b8;margin-top:1px}
 .sxf-son{display:flex;gap:9px;align-items:center;min-width:0}.sxf-son>div{min-width:0}.sxf-son-k{display:block;font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sxf-son-k:hover{color:var(--a)}.sxf-son small{color:var(--g);font-size:12.5px}.sxf-son small a{font-weight:600;color:#334155}.sxf-yok{color:#94a3b8;font-size:13px}
 .sxf-av{flex:none;display:inline-grid;place-items:center;width:var(--b);height:var(--b);border-radius:50%;color:#fff;font-weight:800;font-size:calc(var(--b)*.38);letter-spacing:.02em;box-shadow:inset 0 -2px 0 rgba(0,0,0,.12)}
 .sxf-rozet{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.03em;padding:2px 8px;border-radius:999px;background:#eef2ff;color:#4338ca;vertical-align:middle}.sxf-rozet.s{background:#fef3c7;color:#92400e}.sxf-rozet.y{background:#dcfce7;color:#166534}.sxf-rozet.b{background:#fee2e2;color:#991b1b}.sxf-rozet.k{background:#f1f5f9;color:#334155}
