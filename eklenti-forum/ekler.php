@@ -22,7 +22,8 @@ class SXF_Ek {
 
     /* ---------------- konu açma (site ekibi hesabıyla) ---------------- */
     public static function konu_ac($uid, $slug, $baslik, $icerik, $sabit = 0) {
-        global $wpdb; $b = SXF::bolum_slug($slug); if (!$b || !$uid) return 0;
+        global $wpdb; $b = SXF::bolum_slug($slug); if (!$b || !$uid || !get_userdata($uid)) return 0;
+        if ($wpdb->get_var($wpdb->prepare("SELECT id FROM " . SXF::t('konu') . " WHERE baslik=%s AND durum>=0", $baslik))) return 0;
         $tarih = SXF::simdi();
         $wpdb->insert(SXF::t('konu'), array('bolum' => $b->id, 'baslik' => $baslik, 'slug' => SXF::slug($baslik), 'uye' => $uid, 'tarih' => $tarih, 'son_tarih' => $tarih, 'son_uye' => $uid, 'sabit' => $sabit, 'durum' => 1));
         $kid = $wpdb->insert_id; if (!$kid) return 0;
@@ -60,7 +61,6 @@ class SXF_Ek {
             $kalan = count(self::kuyruk());
             if ($kalan <= 3 && !$a['uyarildi']) { $a = self::ayar(); $a['uyarildi'] = 1; update_option('sxf_oto', $a, false); wp_mail(get_option('admin_email'), 'Forum: otomatik konu kuyruğu bitmek üzere', 'Otomatik açılacak ' . $kalan . ' konu kaldı. Yönetim panelinde Forum › Otomatik konular sayfasından yeni konu ekleyebilirsiniz: ' . admin_url('admin.php?page=sxf-oto')); }
         }
-        if (class_exists('SXF_Sc')) { $sc = SXF_Sc::ayar(); if ($sc['acik'] && post_type_exists('osc_soru') && self::gun_uygun((int) $sc['hafta']) && get_option('sxf_sc_son') !== wp_date('Y-m-d')) { update_option('sxf_sc_son', wp_date('Y-m-d'), false); SXF_Sc::siradaki(); } }
         if ((int) wp_date('N') === 1 && get_option('sxf_ozet_son') !== wp_date('o-W')) { update_option('sxf_ozet_son', wp_date('o-W'), false); self::haftalik_ozet(); }
     }
     /** haftalık özet: yalnızca profilinden isteyen üyelere */
@@ -76,13 +76,12 @@ class SXF_Ek {
     /* ---------------- yönetim: otomatik konular ---------------- */
     public static function a_islem() {
         if (empty($_POST['sxf_oto']) || !current_user_can('manage_options')) return; check_admin_referer('sxf_oto'); $a = self::ayar(); $i = sanitize_key($_POST['sxf_oto']);
-        if ($i === 'ayar') { $a['acik'] = empty($_POST['acik']) ? 0 : 1; $a['hafta'] = max(1, min(5, (int) $_POST['hafta'])); $a['uye'] = (int) $_POST['uye']; }
+        if (isset($_POST['uye'])) { $a['acik'] = empty($_POST['acik']) ? 0 : 1; $a['hafta'] = max(1, min(5, (int) $_POST['hafta'])); $a['uye'] = (int) $_POST['uye']; }
+        if ($i === 'yeni_bolum') { update_option('sxf_oto', $a, false); $n = 0; foreach (SXF_Otomatik::sinif_konulari() as $x) if (self::konu_ac((int) $a['uye'], $x[0], $x[1], $x[2]) && ++$n) { $a = self::ayar(); $a['kullanilan'][] = md5($x[1]); update_option('sxf_oto', $a, false); } wp_safe_redirect(admin_url('admin.php?page=sxf-oto&yb=' . $n)); exit; }
         if ($i === 'ekle') { $b = SXF::bolum((int) $_POST['bolum']); $bs = mb_substr(trim(sanitize_text_field(wp_unslash($_POST['baslik'] ?? ''))), 0, 150); $ic = trim(sanitize_textarea_field(wp_unslash($_POST['icerik'] ?? '')));
             if ($b && $b->ust && mb_strlen($bs) >= 5 && mb_strlen($ic) >= 10) { $a['kendi'][] = array($b->slug, $bs, $ic, 1); $a['uyarildi'] = 0; } }
         if ($i === 'sil') { $n = (int) $_POST['n']; $q = self::kuyruk(); if (isset($q[$n])) { if (!empty($q[$n][3])) { array_splice($a['kendi'], $n, 1); } else $a['kullanilan'][] = md5($q[$n][1]); } }
         if ($i === 'sc_ayar') { $c = SXF_Sc::ayar(); $c['acik'] = empty($_POST['sc_acik']) ? 0 : 1; $c['hafta'] = max(1, min(5, (int) $_POST['sc_hafta'])); $c['uye'] = (int) $_POST['sc_uye']; update_option('sxf_sc', $c, false); wp_safe_redirect(admin_url('admin.php?page=sxf-oto&ok=1#sc')); exit; }
-        if ($i === 'sc_alti') { $id = 0; for ($j = 0; $j < 6; $j++) { $x = SXF_Sc::siradaki(); if ($x) $id = $x; } wp_safe_redirect(admin_url('admin.php?page=sxf-oto&sc=' . (int) $id . '#sc')); exit; }
-        if ($i === 'sc_simdi') { $id = SXF_Sc::siradaki(); wp_safe_redirect(admin_url('admin.php?page=sxf-oto&sc=' . (int) $id . '#sc')); exit; }
         if ($i === 'simdi') { update_option('sxf_oto', $a, false); $kid = self::siradaki_ac(); wp_safe_redirect(admin_url('admin.php?page=sxf-oto&acildi=' . (int) $kid)); exit; }
         update_option('sxf_oto', $a, false); wp_safe_redirect(admin_url('admin.php?page=sxf-oto&ok=1')); exit;
     }
@@ -96,13 +95,13 @@ class SXF_Ek {
         foreach ($gun as $n => $g) echo '<option value="' . $n . '"' . selected($a['hafta'], $n, false) . '>' . $n . ' konu (' . $g . ')</option>';
         echo '</select></td></tr><tr><th>Konuları açan hesap</th><td><select name="uye"><option value="0">— Seçin —</option>';
         foreach ($adminler as $u) echo '<option value="' . (int) $u->ID . '"' . selected($a['uye'], $u->ID, false) . '>' . esc_html($u->display_name . ' (' . $u->user_login . ')') . '</option>';
-        echo '</select><p class="description">Görünen adı “Soruindir Ekibi” olan bir yönetici hesabı önerilir (Kullanıcılar › Profil › Herkese açık görünen ad).</p></td></tr></table><p><button class="button button-primary" name="sxf_oto" value="ayar">Kaydet</button> <button class="button" name="sxf_oto" value="simdi">Sıradaki konuyu şimdi aç</button></p></form>';
+        echo '</select><p class="description">Görünen adı “Soruindir Ekibi” olan bir yönetici hesabı önerilir (Kullanıcılar › Profil › Herkese açık görünen ad).</p></td></tr></table><p><button class="button button-primary" name="sxf_oto" value="ayar">Kaydet</button> <button class="button" name="sxf_oto" value="simdi">Sıradaki konuyu şimdi aç</button> <button class="button" name="sxf_oto" value="yeni_bolum" onclick="return confirm(\'Sınıf Sınıf Paylaşım bölümlerine ' . count(SXF_Otomatik::sinif_konulari()) . ' konu şimdi açılsın mı?\')">Yeni sınıf bölümlerinin konularını şimdi aç</button></p></form>' . (isset($_GET['yb']) ? '<div class="notice notice-' . ((int) $_GET['yb'] ? 'success' : 'error') . ' inline"><p>' . ((int) $_GET['yb'] ? (int) $_GET['yb'] . ' konu açıldı.' : 'Konu açılamadı: konuları açacak hesabı seçin (ya da konular zaten açılmış).') . '</p></div>' : '');
         echo '<h2>Sıradaki konular (' . count($q) . ')</h2><table class="widefat striped" style="max-width:900px"><thead><tr><th style="width:40px">#</th><th>Başlık</th><th>Bölüm</th><th></th></tr></thead><tbody>';
         foreach (array_slice($q, 0, 60) as $n => $x) { $b = SXF::bolum_slug($x[0]); echo '<tr><td>' . ($n + 1) . '</td><td>' . esc_html($x[1]) . (!empty($x[3]) ? ' <span style="color:#2271b1">(sizin eklediğiniz)</span>' : '') . '</td><td>' . esc_html($b ? $b->ad : $x[0]) . '</td><td><form method="post" style="display:inline">' . wp_nonce_field('sxf_oto', '_wpnonce', true, false) . '<input type="hidden" name="n" value="' . $n . '"><button class="button button-small" name="sxf_oto" value="sil">Kuyruktan çıkar</button></form></td></tr>'; }
         if (!$q) echo '<tr><td colspan="4">Kuyruk boş. Aşağıdan konu ekleyin.</td></tr>';
         echo '</tbody></table><h2>Kuyruğa konu ekle</h2><form method="post" style="background:#fff;border:1px solid #c3c4c7;padding:4px 20px 12px;max-width:900px">'; wp_nonce_field('sxf_oto');
         echo '<table class="form-table"><tr><th>Bölüm</th><td><select name="bolum">'; foreach (SXF::bolumler() as $b) if ($b->ust) echo '<option value="' . (int) $b->id . '">' . esc_html($b->ad) . '</option>'; echo '</select></td></tr>';
-        echo '<tr><th>Başlık</th><td><input name="baslik" class="large-text" maxlength="150"></td></tr><tr><th>İçerik</th><td><textarea name="icerik" rows="7" class="large-text" placeholder="[b]kalın[/b], [list][*]madde[/list], [url=https://…]bağlantı[/url] kullanabilirsiniz"></textarea></td></tr></table><p><button class="button button-primary" name="sxf_oto" value="ekle">Kuyruğa ekle</button></p></form>' . SXF_Sc::yonetim($gun, $adminler) . '</div>';
+        echo '<tr><th>Başlık</th><td><input name="baslik" class="large-text" maxlength="150"></td></tr><tr><th>İçerik</th><td><textarea name="icerik" rows="7" class="large-text" placeholder="[b]kalın[/b], [list][*]madde[/list], [url=https://…]bağlantı[/url] kullanabilirsiniz"></textarea></td></tr></table><p><button class="button button-primary" name="sxf_oto" value="ekle">Kuyruğa ekle</button></p></form>' . (class_exists('OSC_Sc_Oto') ? '<p style="margin-top:24px">Soru-Cevap için otomatik sorular: <a href="' . esc_url(admin_url('edit.php?post_type=osc_soru&page=osc-sc-oto')) . '">Soru-Cevap › Otomatik sorular</a></p>' : '') . '</div>';
     }
 
     /* ---------------- sayfa altı kutusu ---------------- */

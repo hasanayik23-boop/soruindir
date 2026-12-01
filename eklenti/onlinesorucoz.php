@@ -11442,3 +11442,120 @@ class OSC_Hatirlat {
 
 new OSC_Oyun(); new OSC_Forum(); new OSC_Istat(); new OSC_Hatirlat();
 }
+
+/* =====================================================================
+ * Soru-Cevap: otomatik soru (Soru-Cevap › Otomatik sorular)
+ * Seçilen site/ekip hesabıyla, haftada birkaç soru kendiliğinden eklenir.
+ * ===================================================================== */
+if (!class_exists('OSC_Sc_Oto')) {
+class OSC_Sc_Oto {
+    const GUN = array(1 => 'Pazartesi', 2 => 'Pazartesi, Perşembe', 3 => 'Pazartesi, Çarşamba, Cuma', 4 => 'Pzt, Salı, Perşembe, Cuma', 5 => 'Hafta içi her gün');
+    public static function kur() {
+        add_action('admin_menu', function () { add_submenu_page('edit.php?post_type=osc_soru', 'Otomatik sorular', 'Otomatik sorular', 'manage_options', 'osc-sc-oto', array('OSC_Sc_Oto', 'sayfa')); }, 30);
+        add_action('admin_init', array(__CLASS__, 'islem'));
+        add_action('osc_sc_oto_gunluk', array(__CLASS__, 'gunluk'));
+        add_action('init', function () { if (!wp_next_scheduled('osc_sc_oto_gunluk')) { $t = new DateTime('tomorrow 10:20', wp_timezone()); wp_schedule_event($t->getTimestamp(), 'daily', 'osc_sc_oto_gunluk'); } }, 40);
+    }
+    public static function ayar() {
+        $a = get_option('osc_sc_oto', null);
+        if ($a === null) { $eski = (array) get_option('sxf_sc', array()); $a = array('acik' => (int) ($eski['acik'] ?? 0), 'hafta' => (int) ($eski['hafta'] ?? 3), 'uye' => (int) ($eski['uye'] ?? 0), 'kullanilan' => (array) ($eski['kullanilan'] ?? array()), 'kendi' => array()); }
+        return wp_parse_args((array) $a, array('acik' => 0, 'hafta' => 3, 'uye' => 0, 'kullanilan' => array(), 'kendi' => array()));
+    }
+    private static function kaydet($a) { update_option('osc_sc_oto', $a, false); }
+    /** sıradaki sorular: önce yöneticinin eklediği, sonra hazır havuz */
+    public static function kuyruk() { $a = self::ayar(); $l = array(); foreach ((array) $a['kendi'] as $x) { $x[4] = 1; $l[] = $x; } foreach (self::havuz() as $x) if (!in_array(md5($x[2]), (array) $a['kullanilan'], true)) $l[] = $x; return $l; }
+    public static function hesaplar() { return get_users(array('role__in' => array('administrator', 'editor'), 'orderby' => 'display_name', 'number' => 100)); }
+    /** bir soru ekler; dönüş: [id, hata] */
+    public static function ekle() {
+        if (!post_type_exists(OSC_Forum::TUR)) return array(0, 'Soru-Cevap bölümü etkin değil.');
+        $a = self::ayar(); $uid = (int) $a['uye']; $u = $uid ? get_userdata($uid) : null;
+        if (!$u) return array(0, 'Soruları soracak hesap seçilmedi.');
+        if (!array_intersect((array) $u->roles, array('administrator', 'editor'))) return array(0, 'Seçilen hesap yönetici ya da editör değil.');
+        global $wpdb;
+        foreach (self::kuyruk() as $x) {
+            if (!empty($x[4])) array_shift($a['kendi']); else $a['kullanilan'][] = md5($x[2]);
+            self::kaydet($a);
+            if ($wpdb->get_var($wpdb->prepare("SELECT ID FROM {$wpdb->posts} WHERE post_type=%s AND post_title=%s AND post_status IN ('publish','pending') LIMIT 1", OSC_Forum::TUR, $x[2]))) continue;
+            $id = wp_insert_post(array('post_type' => OSC_Forum::TUR, 'post_title' => $x[2], 'post_content' => $x[3], 'post_status' => 'publish', 'post_author' => $uid, 'comment_status' => 'open'), true);
+            if (is_wp_error($id) || !$id) return array(0, 'Soru kaydedilemedi.');
+            update_post_meta($id, '_sc_ders', in_array($x[0], OSC_Forum::$dersler, true) ? $x[0] : 'Diğer'); update_post_meta($id, '_sc_sinif', (int) $x[1]); update_post_meta($id, '_sc_oy', 0); update_post_meta($id, '_sc_cevap', 0);
+            delete_transient('osc_sc_sayi'); do_action('osc_sc_soru', $id);
+            return array($id, '');
+        }
+        return array(0, 'Sorulacak soru kalmadı. Aşağıdan yeni soru ekleyin.');
+    }
+    public static function gunluk() {
+        $a = self::ayar(); if (!$a['acik']) return;
+        $plan = array(1 => array(1), 2 => array(1, 4), 3 => array(1, 3, 5), 4 => array(1, 2, 4, 5), 5 => array(1, 2, 3, 4, 5));
+        if (!in_array((int) wp_date('N'), $plan[max(1, min(5, (int) $a['hafta']))], true) || get_option('osc_sc_oto_son') === wp_date('Y-m-d')) return;
+        update_option('osc_sc_oto_son', wp_date('Y-m-d'), false); self::ekle();
+    }
+    public static function islem() {
+        if (empty($_POST['osc_sc_oto']) || !current_user_can('manage_options')) return; check_admin_referer('osc_sc_oto'); $i = sanitize_key($_POST['osc_sc_oto']); $a = self::ayar();
+        // ayarlar her düğmede kaydedilir (önce kaydetmeyi unutmak sorun olmasın)
+        if (isset($_POST['uye'])) { $a['acik'] = empty($_POST['acik']) ? 0 : 1; $a['hafta'] = max(1, min(5, (int) $_POST['hafta'])); $a['uye'] = (int) $_POST['uye']; self::kaydet($a); }
+        $git = array('post_type' => OSC_Forum::TUR, 'page' => 'osc-sc-oto');
+        if ($i === 'simdi' || $i === 'alti') { $n = $i === 'alti' ? 6 : 1; $ok = 0; $hata = ''; for ($j = 0; $j < $n; $j++) { list($id, $h) = self::ekle(); if ($id) $ok++; else { $hata = $h; break; } } $git['eklendi'] = $ok; if ($hata) $git['hata'] = rawurlencode($hata); }
+        if ($i === 'soru') { $d = sanitize_text_field(wp_unslash($_POST['ders'] ?? '')); $bs = mb_substr(trim(sanitize_text_field(wp_unslash($_POST['baslik'] ?? ''))), 0, 150); $ac = trim(sanitize_textarea_field(wp_unslash($_POST['aciklama'] ?? '')));
+            if (mb_strlen($bs) >= 12) { $a['kendi'][] = array($d, max(0, min(12, (int) $_POST['sinif'])), $bs, $ac); self::kaydet($a); $git['ok'] = 1; } else $git['hata'] = rawurlencode('Soru başlığı en az 12 karakter olmalı.'); }
+        if ($i === 'cikar') { $n = (int) $_POST['n']; $q = self::kuyruk(); if (isset($q[$n])) { if (!empty($q[$n][4])) array_splice($a['kendi'], $n, 1); else $a['kullanilan'][] = md5($q[$n][2]); self::kaydet($a); } $git['ok'] = 1; }
+        if ($i === 'ayar') $git['ok'] = 1;
+        wp_safe_redirect(add_query_arg($git, admin_url('edit.php'))); exit;
+    }
+    public static function sayfa() {
+        $a = self::ayar(); $q = self::kuyruk();
+        echo '<div class="wrap"><h1>Otomatik sorular</h1>';
+        if (isset($_GET['eklendi']) && (int) $_GET['eklendi']) echo '<div class="notice notice-success"><p>' . (int) $_GET['eklendi'] . ' soru eklendi. <a href="' . esc_url(OSC_Forum::url()) . '" target="_blank">Soru-Cevap ↗</a></p></div>';
+        if (!empty($_GET['hata'])) echo '<div class="notice notice-error"><p>' . esc_html(rawurldecode(wp_unslash($_GET['hata']))) . '</p></div>';
+        if (isset($_GET['ok'])) echo '<div class="notice notice-success"><p>Kaydedildi.</p></div>';
+        echo '<p>Açıksa seçtiğiniz günlerde sabah 10 sularında sıradaki soru Soru-Cevap’a eklenir (ders ve sınıf etiketiyle); ziyaretçiler cevaplar. Sorular, seçtiğiniz site ekibi hesabının adıyla görünür. Ekip hesabı listede yoksa yönetici ya da editör rolüyle bir hesap açın (ör. görünen adı “Soruindir Ekibi”).</p>';
+        echo '<form method="post" style="background:#fff;border:1px solid #c3c4c7;padding:4px 20px 12px;max-width:900px">'; wp_nonce_field('osc_sc_oto');
+        echo '<table class="form-table"><tr><th>Otomatik soru</th><td><label><input type="checkbox" name="acik" value="1"' . checked($a['acik'], 1, false) . '> Açık</label></td></tr><tr><th>Haftada</th><td><select name="hafta">';
+        foreach (self::GUN as $n => $g) echo '<option value="' . $n . '"' . selected($a['hafta'], $n, false) . '>' . $n . ' soru (' . $g . ')</option>';
+        echo '</select></td></tr><tr><th>Soruları soran hesap</th><td><select name="uye"><option value="0">— Seçin —</option>';
+        foreach (self::hesaplar() as $u) echo '<option value="' . (int) $u->ID . '"' . selected($a['uye'], $u->ID, false) . '>' . esc_html($u->display_name . ' (' . $u->user_login . ')') . '</option>';
+        echo '</select></td></tr></table><p><button class="button button-primary" name="osc_sc_oto" value="ayar">Kaydet</button> <button class="button" name="osc_sc_oto" value="simdi">Bir soruyu şimdi ekle</button> <button class="button" name="osc_sc_oto" value="alti">Başlangıç için 6 soru ekle</button></p></form>';
+        echo '<h2>Sıradaki sorular (' . count($q) . ')</h2><table class="widefat striped" style="max-width:900px"><thead><tr><th style="width:36px">#</th><th>Soru</th><th>Ders / sınıf</th><th></th></tr></thead><tbody>';
+        foreach (array_slice($q, 0, 80) as $n => $x) echo '<tr><td>' . ($n + 1) . '</td><td>' . esc_html($x[2]) . (!empty($x[4]) ? ' <span style="color:#2271b1">(sizin eklediğiniz)</span>' : '') . '</td><td>' . esc_html($x[0] . ($x[1] ? ' · ' . (int) $x[1] . '. sınıf' : '')) . '</td><td><form method="post" style="display:inline">' . wp_nonce_field('osc_sc_oto', '_wpnonce', true, false) . '<input type="hidden" name="n" value="' . $n . '"><button class="button button-small" name="osc_sc_oto" value="cikar">Sıradan çıkar</button></form></td></tr>';
+        if (!$q) echo '<tr><td colspan="4">Sırada soru yok. Aşağıdan ekleyin.</td></tr>';
+        echo '</tbody></table><h2>Sıraya soru ekle</h2><form method="post" style="background:#fff;border:1px solid #c3c4c7;padding:4px 20px 12px;max-width:900px">'; wp_nonce_field('osc_sc_oto');
+        echo '<table class="form-table"><tr><th>Ders</th><td><select name="ders">'; foreach (OSC_Forum::$dersler as $d) echo '<option>' . esc_html($d) . '</option>'; echo '</select> <select name="sinif"><option value="0">Sınıf yok</option>'; for ($s = 1; $s <= 12; $s++) echo '<option value="' . $s . '">' . $s . '. sınıf</option>'; echo '</select></td></tr>';
+        echo '<tr><th>Soru başlığı</th><td><input name="baslik" class="large-text" maxlength="150" placeholder="En az 12 karakter"></td></tr><tr><th>Açıklama</th><td><textarea name="aciklama" rows="4" class="large-text"></textarea></td></tr></table><p><button class="button button-primary" name="osc_sc_oto" value="soru">Sıraya ekle</button></p></form></div>';
+    }
+    public static function havuz() {
+        return array(
+            array('Matematik', 8, '8. sınıf: Üslü ifadelerde negatif üs neden “ters çevirmek” anlamına geliyor?', "2⁻³ = 1/8 olduğunu ezberledim ama nedenini anlamadım. 2³, 2², 2¹, 2⁰ diye giderken her adımda ne oluyor? Örüntüyle açıklayabilecek var mı?"),
+            array('Türkçe', 8, '8. sınıf: Paragrafta ana düşünce ile konu arasındaki fark ne?', "LGS denemelerinde ana düşünce sorularında sürekli konuyu işaretliyorum. İkisini ayırt etmek için kendime hangi soruyu sormalıyım?"),
+            array('Öğretmenler odası', 0, 'Ders başında öğrencilerin dikkatini toplamak için ne yapıyorsunuz?', "Teneffüsten sonra sınıfın derse odaklanması bazen 10 dakikayı buluyor. İlk 3–5 dakikada uyguladığınız kısa etkinlikler, sorular ya da rutinler neler?"),
+            array('Fen Bilimleri', 8, '8. sınıf: Katı basıncı ile sıvı basıncı neden farklı hesaplanıyor?', "Katı basıncında yüzey alanı önemli ama sıvı basıncında kabın şekli önemli değil deniyor. Bunun sebebi nedir? Günlük hayattan örnekle anlatır mısınız?"),
+            array('Matematik', 7, '7. sınıf: Rasyonel sayıları sayı doğrusunda nasıl gösteririm?', "-3/4 ve 5/2 sayılarını sayı doğrusunda göstermem gerekiyor. Birim aralığı kaç parçaya böleceğime nasıl karar veriyorum? Adım adım anlatabilir misiniz?"),
+            array('İngilizce', 8, '8. sınıf: “Present Perfect” ile “Simple Past” ne zaman kullanılır?', "“I have visited Istanbul.” ile “I visited Istanbul last year.” arasındaki fark ne? Hangi zaman ifadeleri hangisiyle kullanılır?"),
+            array('Öğretmenler odası', 0, 'Yazılı kâğıtlarını okurken puanlamada tutarlılığı nasıl sağlıyorsunuz?', "Açık uçlu sorularda ilk okuduğum kâğıtla son okuduğum kâğıt arasında puanlama farkı olabiliyor. Cevap anahtarı, puanlama ölçütü ya da soru soru okuma gibi yöntemler kullanıyor musunuz?"),
+            array('T.C. İnkılap Tarihi', 8, '8. sınıf: Amasya Genelgesi neden bu kadar önemli?', "Amasya Genelgesi’nde hangi kararlar alındı ve neden Millî Mücadele’nin gerekçesini ve yöntemini belirleyen belge olarak anlatılıyor?"),
+            array('Matematik', 6, '6. sınıf: EBOB ve EKOK problemlerini nasıl ayırt ederim?', "Problemlerde ne zaman EBOB, ne zaman EKOK kullanacağımı karıştırıyorum. Sorunun içindeki hangi ipuçları hangisini gösterir? Örnek bir problemle açıklarsanız çok sevinirim."),
+            array('Türkçe', 7, '7. sınıf: Fiilde çatı konusunu nasıl kolay anlarım?', "Etken, edilgen, dönüşlü, işteş… Fiilin çatısını bulurken hangi sırayla düşünmeliyim? Basit örneklerle açıklayabilir misiniz?"),
+            array('Fizik', 9, '9. sınıf: Hız ile sürat arasındaki fark nedir?', "Günlük hayatta ikisini aynı anlamda kullanıyoruz ama fizikte farklıymış. Bir koşucu pistte bir tur atıp başladığı yere dönünce hızı ve sürati ne olur?"),
+            array('Öğretmenler odası', 0, 'Ödev yapmayan öğrenciyle nasıl bir yol izliyorsunuz?', "Sürekli ödev yapmayan bir öğrenci için önce kendisiyle mi, veliyle mi görüşüyorsunuz? Not düşürme dışında işe yarayan yöntemleriniz neler?"),
+            array('Matematik', 9, '9. sınıf: Mutlak değerli denklemlerde neden iki durum inceleniyor?', "|x − 3| = 5 denkleminde x − 3 = 5 ve x − 3 = −5 diye iki ayrı durum yazıyoruz. Bunun mantığını sayı doğrusunda uzaklık olarak anlatabilir misiniz?"),
+            array('Fen Bilimleri', 7, '7. sınıf: Mitoz ve mayoz bölünmeyi karıştırmamak için ipucu var mı?', "Mitoz ve mayozun farklarını ezberliyorum ama sınavda karıştırıyorum. Hangi hücrelerde olduğu ve sonucunda kaç hücre oluştuğu açısından kolay bir hatırlama yolu var mı?"),
+            array('Türk Dili ve Edebiyatı', 10, '10. sınıf: Halk şiirinde koşma ile semai arasındaki farklar', "Koşma ve semai ikisi de halk şiiri nazım şekli. Ölçü, konu ve ezgi bakımından aralarındaki farkları kısaca özetleyebilir misiniz?"),
+            array('Sosyal Bilgiler', 6, '6. sınıf: İlk Türk devletlerinde kurultayın görevi neydi?', "Kurultay hangi konularda karar verirdi, kimler katılırdı? Günümüzdeki hangi kuruma benzetilebilir?"),
+            array('Matematik', 5, '5. sınıf: Paydaları farklı kesirleri nasıl karşılaştırırım?', "2/3 mü büyük 3/5 mi? Paydalar farklı olunca hangisinin büyük olduğunu nasıl bulurum? Birden fazla yol varsa hepsini öğrenmek isterim."),
+            array('Kimya', 10, '10. sınıf: Mol kavramını günlük hayattan bir örnekle anlatabilir misiniz?', "Mol sayısı, kütle ve tanecik sayısı arasındaki ilişkiyi kurmakta zorlanıyorum. “Düzine” gibi bir benzetmeyle mol nasıl düşünülebilir?"),
+            array('Öğretmenler odası', 0, 'Akıllı tahtayı derste en verimli nasıl kullanıyorsunuz?', "Akıllı tahtayı çoğunlukla kitap ve video göstermek için kullanıyoruz. Etkileşimli kullanım için önerebileceğiniz uygulama, site ya da etkinlik var mı?"),
+            array('Türkçe', 6, '6. sınıf: Kişileştirme ile benzetmeyi nasıl ayırırım?', "“Rüzgâr bahçede şarkı söylüyordu.” cümlesi kişileştirme mi, benzetme mi? Bu iki söz sanatını karıştırmamak için ipucu var mı?"),
+            array('Coğrafya', 9, '9. sınıf: Haritalarda ölçek büyüdükçe neden ayrıntı artar?', "Büyük ölçekli ve küçük ölçekli harita kavramlarını karıştırıyorum. 1/25.000 ile 1/1.000.000 ölçekli haritaları karşılaştırarak anlatır mısınız?"),
+            array('Fen Bilimleri', 6, '6. sınıf: Katılar neden akmaz? Tanecikli yapı ile açıklama', "Katı, sıvı ve gaz hâllerinde tanecikler arasındaki boşluk ve hareket nasıl değişiyor? Katıların neden belirli bir şekli olduğunu taneciklerle açıklayabilir misiniz?"),
+            array('Tarih', 10, '10. sınıf: Osmanlı’da tımar sisteminin devlete faydaları nelerdi?', "Tımar sistemi askerî, ekonomik ve yönetim açısından devlete ne kazandırıyordu? Kısaca maddeler hâlinde açıklayabilir misiniz?"),
+            array('İngilizce', 5, '5. sınıf: İngilizcede saatler nasıl söylenir?', "“Quarter past”, “half past”, “quarter to” ifadelerini karıştırıyorum. 7:15, 7:30 ve 7:45 nasıl söylenir, kolay bir yolu var mı?"),
+            array('Biyoloji', 11, '11. sınıf: Sinir hücresinde impuls iletimi nasıl gerçekleşir?', "Dinlenme potansiyeli, depolarizasyon ve repolarizasyon aşamalarında sodyum ve potasyum iyonları nasıl hareket ediyor? Sırasıyla anlatabilecek var mı?"),
+            array('Matematik', 11, '11. sınıf: Birim çemberi ezberlemeden nasıl kullanırım?', "Sinüs ve kosinüs değerlerini birim çemberden okumayı anlamaya çalışıyorum. 30°, 45° ve 60° için değerleri ezberlemeden nasıl bulabilirim?"),
+            array('Din Kültürü', 7, '7. sınıf: Zekât ile sadaka arasındaki fark nedir?', "Zekât ile sadaka aynı şey mi? Kimlere ve ne zaman verilir? Ders kitabındaki bilgileri kısaca özetleyebilir misiniz?"),
+            array('Hayat Bilgisi', 3, '3. sınıf: Çocukların evde yapabileceği basit tasarruf etkinlikleri', "Hayat Bilgisi dersinde su ve elektrik tasarrufu işliyoruz. Velilerle paylaşabileceğim, çocukların evde yapabileceği basit etkinlik önerileriniz var mı?"),
+            array('Felsefe', 11, '11. sınıf: Akılcılık ile deneycilik arasındaki temel fark nedir?', "Descartes ve Locke’un bilginin kaynağı hakkındaki görüşleri nasıl ayrılıyor? Kısa ve anlaşılır bir karşılaştırma yapabilir misiniz?"),
+            array('Diğer', 0, 'Sınav haftasında verimli çalışmak için günlük plan nasıl yapılır?', "Aynı hafta içinde birden fazla yazılım var. Hangi derse ne kadar zaman ayıracağımı ve tekrar sırasını nasıl planlamalıyım?"),
+        );
+    }
+}
+if (class_exists('OSC_Forum')) OSC_Sc_Oto::kur();
+}

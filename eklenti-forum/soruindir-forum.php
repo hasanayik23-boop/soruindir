@@ -1072,7 +1072,6 @@ JS
 }
 
 require_once __DIR__ . '/baslangic.php';
-require_once __DIR__ . '/soru_cevap.php';
 require_once __DIR__ . '/ekler.php';
 SXF::o();
 }
