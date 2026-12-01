@@ -716,6 +716,9 @@ $grades = array(
         </div>
     </section>
 
+    <!-- FORUM -->
+    <?php if (class_exists('SXF_Ek')) { $sx_forum = SXF_Ek::anasayfa_html(); if ($sx_forum) echo '<div class="sph2-sec sph2-forum">' . $sx_forum . '</div>'; } ?>
+
     <!-- ÖĞRETMEN MASASI (Öğretmen Masası eklentisi): Yazılı Hazırla + Evrak Hazırla -->
     <?php $sph2_om = class_exists('OSC_Masa') ? OSC_Masa::anasayfa_bolumu() : ''; if ($sph2_om): echo $sph2_om; else: ?>
     <!-- YAZILI HAZIRLA: MEB senaryolarına uygun yazılı -->

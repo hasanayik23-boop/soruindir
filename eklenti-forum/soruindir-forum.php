@@ -9,7 +9,7 @@ if (!defined('ABSPATH')) exit;
 
 if (!class_exists('SXF')) {
 class SXF {
-    const DB = 3;
+    const DB = 4;
     const YOL = 'forum';
     const KONU_SAYFA = 20;
     const MESAJ_SAYFA = 15;
@@ -103,6 +103,13 @@ class SXF {
   PRIMARY KEY  (id),
   KEY durum (durum)
 ) $c;");
+        dbDelta("CREATE TABLE " . self::t('takip') . " (
+  konu bigint(20) unsigned NOT NULL DEFAULT 0,
+  uye bigint(20) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY  (konu,uye),
+  KEY uye (uye)
+) $c;");
+        if (!get_option('sxf_kurulus')) update_option('sxf_kurulus', time(), false);
         if (!(int) $wpdb->get_var("SELECT COUNT(*) FROM " . self::t('bolum'))) $this->ornek_bolumler();
         update_option('sxf_db', self::DB);
     }
@@ -334,7 +341,9 @@ class SXF {
         if ($b && !isset($p[1])) return $this->v_bolum($b, $s);
         $this->v_bos();
     }
+    public static $forum_sayfasi = false;
     private function sayfa($baslik, $aciklama, $kanonik, $html, $ld = null, $noindex = false) {
+        self::$forum_sayfasi = true;
         global $wp_query; if ($wp_query) { $wp_query->is_404 = false; $wp_query->is_page = true; } status_header(200);
         $tam = $baslik . ' | ' . get_bloginfo('name');
         add_filter('pre_get_document_title', function () use ($tam) { return $tam; }, 99);
@@ -463,7 +472,7 @@ class SXF {
         $benim = array(); if ($uid && $l) { $ids = implode(',', array_map('intval', wp_list_pluck($l, 'id'))); $benim = array_map('intval', $wpdb->get_col($wpdb->prepare("SELECT mesaj FROM " . self::t('begeni') . " WHERE uye=%d AND mesaj IN ($ids)", $uid))); }
         $taban = self::konu_url($k);
         $h = $this->ust(array(array($kat ? $kat->ad : '', ''), array($b ? $b->ad : '', $b ? self::bolum_url($b) : ''), array(mb_strimwidth($k->baslik, 0, 60, '…'), '')));
-        $h .= '<section class="sxf-kb"><div><h1>' . ($k->sabit ? '<span class="sxf-rozet s">Sabit</span> ' : '') . ($k->kilitli ? '<span class="sxf-rozet k">🔒 Kilitli</span> ' : '') . esc_html($k->baslik) . '</h1><small>' . esc_html(self::uye($k->uye)->ad) . ' başlattı · ' . esc_html(self::tam_tarih($k->tarih)) . ' · ' . number_format_i18n($k->cevap) . ' cevap · ' . number_format_i18n($k->goruntu) . ' görüntülenme</small></div><div class="sxf-bb-d">' . ($uid && (!$k->kilitli || $mod) ? '<a class="sxf-btn" href="#sxf-cevap">↩ Cevap yaz</a>' : '') . '</div></section>';
+        $h .= '<section class="sxf-kb"><div><h1>' . ($k->sabit ? '<span class="sxf-rozet s">Sabit</span> ' : '') . ($k->kilitli ? '<span class="sxf-rozet k">🔒 Kilitli</span> ' : '') . esc_html($k->baslik) . '</h1><small>' . esc_html(self::uye($k->uye)->ad) . ' başlattı · ' . esc_html(self::tam_tarih($k->tarih)) . ' · ' . number_format_i18n($k->cevap) . ' cevap · ' . number_format_i18n($k->goruntu) . ' görüntülenme</small></div><div class="sxf-bb-d">' . ($uid ? '<button type="button" class="sxf-btn sxf-btn-k sxf-takip' . (in_array((int) $k->id, self::takipler($uid), true) ? ' on' : '') . '" data-takip="' . (int) $k->id . '">' . (in_array((int) $k->id, self::takipler($uid), true) ? '🔔 Takip ediliyor' : '🔕 Takip et') . '</button>' : '') . ($uid && (!$k->kilitli || $mod) ? '<a class="sxf-btn" href="#sxf-cevap">↩ Cevap yaz</a>' : '') . '</div></section>';
         if ($mod) $h .= $this->mod_cubuk($k);
         $h .= $this->sayfalama($top, self::MESAJ_SAYFA, $s, $taban) . self::reklam('ust');
         $sira = ($s - 1) * self::MESAJ_SAYFA; $ar = self::reklam_aralik(); $i = 0;
@@ -602,7 +611,7 @@ class SXF {
         $h .= '<section class="sxf-kutu sxf-yaz" id="rozetler"><h3>🏅 Seviye ve rozetler</h3><div class="sxf-seviye"><span class="sxf-rutbe r-' . $sv['kod'] . '">' . $sv['ik'] . ' Seviye ' . $sv['no'] . ' · ' . esc_html($sv['ad']) . '</span>' . ($sonraki ? '<div class="sxf-ilerle"><i style="width:' . min(100, round(($u->mesaj - $svl[$sv['no'] - 1][0]) / max(1, $sonraki[0] - $svl[$sv['no'] - 1][0]) * 100)) . '%"></i></div><small>Sonraki seviye: ' . $sonraki[1] . ' ' . esc_html($sonraki[2]) . ' (' . number_format_i18n($sonraki[0] - $u->mesaj) . ' mesaj kaldı)</small>' : '<small>En yüksek seviyeye ulaştı.</small>') . '</div>';
         $h .= $rl ? '<div class="sxf-rozet-izgara">' . implode('', array_map(function ($x) { return '<div><span>' . $x[0] . '</span><b>' . esc_html($x[1]) . '</b><small>' . esc_html($x[2]) . '</small></div>'; }, $rl)) . '</div>' : '<p class="sxf-not">Henüz rozet kazanmadı. İlk konusunu açınca ya da ilk cevabını yazınca rozetler gelmeye başlar.</p>';
         $h .= '<p class="sxf-not" style="margin-top:10px"><a href="' . esc_url(self::url('rozetler')) . '">Tüm seviye ve rozetleri gör →</a></p></section>';
-        if ($ben) $h .= '<section class="sxf-kutu sxf-yaz"><h3>Profil ayarları</h3><form method="post" class="sxf-form">' . wp_nonce_field('sxf_yaz', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="profil"><label class="sxf-bas-l"><span>Unvan / branş (ör. Matematik Öğretmeni)</span><input name="unvan" maxlength="40" value="' . esc_attr($u->unvan) . '"></label><label class="sxf-bas-l"><span>İmza (mesajlarınızın altında görünür, en fazla 200 karakter)</span><textarea name="imza" rows="2" maxlength="200">' . esc_textarea($u->imza) . '</textarea></label><div class="sxf-form-alt"><span></span><button class="sxf-btn">Kaydet</button></div></form></section>';
+        if ($ben) $h .= '<section class="sxf-kutu sxf-yaz"><h3>Profil ayarları</h3><form method="post" class="sxf-form">' . wp_nonce_field('sxf_yaz', '_sxf', false, false) . '<input type="hidden" name="sxf_islem" value="profil"><label class="sxf-bas-l"><span>Unvan / branş (ör. Matematik Öğretmeni)</span><input name="unvan" maxlength="40" value="' . esc_attr($u->unvan) . '"></label><label class="sxf-bas-l"><span>İmza (mesajlarınızın altında görünür, en fazla 200 karakter)</span><textarea name="imza" rows="2" maxlength="200">' . esc_textarea($u->imza) . '</textarea></label><label class="sxf-onay-l"><input type="checkbox" name="eposta" value="1"' . checked(!get_user_meta($u->id, 'sxf_eposta_kapali', true), true, false) . '> Konularıma ve takip ettiğim konulara cevap gelince e-posta al</label><label class="sxf-onay-l"><input type="checkbox" name="ozet" value="1"' . checked((bool) get_user_meta($u->id, 'sxf_ozet', true), true, false) . '> Haftalık “Forumda bu hafta” özetini e-postayla al</label><div class="sxf-form-alt"><span></span><button class="sxf-btn">Kaydet</button></div></form></section>';
         $h .= '<div class="sxf-iki"><section class="sxf-kutu sxf-kat" style="--r:#2563eb"><header class="sxf-kat-bas"><h2>Açtığı konular</h2></header>' . ($konular ? implode('', array_map(function ($k) { return '<a class="sxf-liste-s" href="' . esc_url(SXF::konu_url($k)) . '"><b>' . esc_html($k->baslik) . '</b><small>' . esc_html(SXF::once($k->tarih)) . ' · ' . (int) $k->cevap . ' cevap</small></a>'; }, $konular)) : '<div class="sxf-bosluk"><p>Henüz konu açmadı.</p></div>') . '</section>';
         $h .= '<section class="sxf-kutu sxf-kat" style="--r:#0f766e"><header class="sxf-kat-bas"><h2>Son mesajları</h2></header>' . ($mesajlar ? implode('', array_map(function ($m) { return '<a class="sxf-liste-s" href="' . esc_url(SXF::url('mesaj/' . $m->id)) . '"><b>' . esc_html($m->baslik) . '</b><small>' . esc_html(SXF::ozet($m->icerik, 90)) . ' · ' . esc_html(SXF::once($m->tarih)) . '</small></a>'; }, $mesajlar)) : '<div class="sxf-bosluk"><p>Henüz mesaj yazmadı.</p></div>') . '</section></div>';
         $this->sayfa($u->ad . ' – Üye profili', $u->ad . ' adlı üyenin forum profili, konuları ve mesajları.', self::uye_url($id), $h, null, $u->mesaj < 3);
@@ -621,10 +630,11 @@ class SXF {
         if ($is === 'onizle') { check_ajax_referer('sxf_yaz', '_sxf'); wp_send_json_success(self::bicim(wp_unslash(isset($_POST['icerik']) ? $_POST['icerik'] : ''))); }
         if ($is === 'begen') return $this->begen();
         if ($is === 'sikayet') return $this->sikayet();
+        if ($is === 'takip') { if (!wp_verify_nonce(isset($_POST['_sxf']) ? $_POST['_sxf'] : '', 'sxf_yaz')) wp_send_json_error('Oturum süresi doldu.'); $kid = (int) $_POST['konu']; $on = !in_array($kid, self::takipler($uid), true); self::takip($uid, $kid, $on); wp_send_json_success(array('on' => $on)); }
         if (in_array($is, array('yeni_konu', 'cevap', 'duzenle', 'profil'), true)) { if (!wp_verify_nonce(isset($_POST['_sxf']) ? $_POST['_sxf'] : '', 'sxf_yaz')) $this->hata('Oturum süresi doldu. Sayfayı yenileyip tekrar deneyin.'); }
         else { if (!self::herhangi_mod() || !wp_verify_nonce(isset($_POST['_sxf']) ? $_POST['_sxf'] : '', 'sxf_mod')) $this->hata('Bu işlem için yetkiniz yok.'); return $this->mod_islem($is); }
         if ($is === 'yeni_konu') self::$bctx = (int) (isset($_POST['bolum']) ? $_POST['bolum'] : 0); elseif ($is === 'cevap') { $kk = self::konu((int) (isset($_POST['konu']) ? $_POST['konu'] : 0)); self::$bctx = $kk ? (int) $kk->bolum : 0; }
-        if ($is === 'profil') { update_user_meta($uid, 'sxf_unvan', mb_substr(sanitize_text_field(wp_unslash($_POST['unvan'] ?? '')), 0, 40)); update_user_meta($uid, 'sxf_imza', mb_substr(sanitize_textarea_field(wp_unslash($_POST['imza'] ?? '')), 0, 200)); wp_safe_redirect(add_query_arg('sxf', 'kaydedildi', self::uye_url($uid))); exit; }
+        if ($is === 'profil') { if (empty($_POST['eposta'])) update_user_meta($uid, 'sxf_eposta_kapali', 1); else delete_user_meta($uid, 'sxf_eposta_kapali'); if (empty($_POST['ozet'])) delete_user_meta($uid, 'sxf_ozet'); else update_user_meta($uid, 'sxf_ozet', 1); update_user_meta($uid, 'sxf_unvan', mb_substr(sanitize_text_field(wp_unslash($_POST['unvan'] ?? '')), 0, 40)); update_user_meta($uid, 'sxf_imza', mb_substr(sanitize_textarea_field(wp_unslash($_POST['imza'] ?? '')), 0, 200)); wp_safe_redirect(add_query_arg('sxf', 'kaydedildi', self::uye_url($uid))); exit; }
         $icerik = trim(str_replace("\r", '', wp_unslash(isset($_POST['icerik']) ? (string) $_POST['icerik'] : '')));
         $icerik = wp_check_invalid_utf8(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', $icerik));
         if ($is !== 'duzenle') $this->spam_kontrol($icerik);
@@ -640,14 +650,14 @@ class SXF {
             $wpdb->insert(self::t('konu'), array('bolum' => $b->id, 'baslik' => $baslik, 'slug' => self::slug($baslik), 'uye' => $uid, 'tarih' => $simdi, 'son_tarih' => $simdi, 'son_uye' => $uid, 'durum' => $onay));
             $kid = $wpdb->insert_id; if (!$kid) $this->hata('Konu kaydedilemedi.');
             $wpdb->insert(self::t('mesaj'), array('konu' => $kid, 'bolum' => $b->id, 'uye' => $uid, 'icerik' => $icerik, 'tarih' => $simdi, 'durum' => $onay, 'iz' => $this->iz()));
-            self::say_konu($kid); self::say_bolum($b->id); self::say_uye($uid); delete_transient('sxf_ist'); set_transient('sxf_son_' . $uid, time(), 600);
+            self::say_konu($kid); self::say_bolum($b->id); self::say_uye($uid); delete_transient('sxf_ist'); set_transient('sxf_son_' . $uid, time(), 600); self::takip($uid, $kid, true);
             if (!$onay) $this->bildir_mod('Onay bekleyen yeni konu: ' . $baslik);
             wp_safe_redirect($onay ? self::konu_url(self::konu($kid)) : add_query_arg('sxf', 'onay', self::bolum_url($b))); exit;
         }
         if ($is === 'cevap') {
             $k = self::konu((int) $_POST['konu']); if (!$k || $k->durum != 1) $this->hata('Konu bulunamadı.'); if ($k->kilitli && !self::mod($k->bolum)) $this->hata('Bu konu kilitli.');
             $wpdb->insert(self::t('mesaj'), array('konu' => $k->id, 'bolum' => $k->bolum, 'uye' => $uid, 'icerik' => $icerik, 'tarih' => $simdi, 'durum' => $onay, 'iz' => $this->iz()));
-            $mid = $wpdb->insert_id; self::say_konu($k->id); self::say_bolum($k->bolum); self::say_uye($uid); delete_transient('sxf_ist'); set_transient('sxf_son_' . $uid, time(), 600);
+            $mid = $wpdb->insert_id; if (!in_array((int) $k->id, self::takipler($uid), true)) self::takip($uid, $k->id, true); self::say_konu($k->id); self::say_bolum($k->bolum); self::say_uye($uid); delete_transient('sxf_ist'); set_transient('sxf_son_' . $uid, time(), 600);
             if (!$onay) { $this->bildir_mod('Onay bekleyen cevap: ' . $k->baslik); wp_safe_redirect(add_query_arg('sxf', 'onay', self::konu_url($k))); exit; }
             $this->eposta_bildir($k, $uid, $mid);
             wp_safe_redirect(self::url('mesaj/' . $mid)); exit;
@@ -690,10 +700,20 @@ class SXF {
         return false;
     }
     private function bildir_mod($konu) { $e = get_option('admin_email'); $son = (int) get_transient('sxf_mod_mail'); if ($e && time() - $son > 900) { set_transient('sxf_mod_mail', time(), 3600); wp_mail($e, '[' . get_bloginfo('name') . '] Forum: onay bekleyen içerik', $konu . "\n\nOnaylamak için: " . admin_url('admin.php?page=sxf-onay')); } }
+    /* konu takibi: konu sahibi ve takip edenler yeni cevapta e-posta alır (6 saatte en fazla bir kez) */
+    public static function takipler($uid) { $l = get_user_meta($uid, 'sxf_takip', true); return is_array($l) ? array_map('intval', $l) : array(); }
+    public static function takip($uid, $kid, $on) {
+        global $wpdb; $l = self::takipler($uid); $l = array_values(array_diff($l, array((int) $kid))); if ($on) array_unshift($l, (int) $kid); update_user_meta($uid, 'sxf_takip', array_slice($l, 0, 300));
+        $T = self::t('takip'); if ($on) $wpdb->replace($T, array('konu' => (int) $kid, 'uye' => (int) $uid)); else $wpdb->delete($T, array('konu' => (int) $kid, 'uye' => (int) $uid));
+    }
     private function eposta_bildir($k, $uid, $mid) {
-        if ((int) $k->uye === $uid || get_user_meta($k->uye, 'sxf_eposta_kapali', true)) return; $u = get_userdata($k->uye); if (!$u || !$u->user_email) return;
-        $key = 'sxf_bil_' . $k->id . '_' . $k->uye; if (get_transient($key)) return; set_transient($key, 1, 6 * HOUR_IN_SECONDS);
-        wp_mail($u->user_email, 'Konunuza yeni cevap: ' . $k->baslik, self::uye($uid)->ad . ' konunuza cevap yazdı:' . "\n\n" . self::ozet(self::mesaj($mid)->icerik, 300) . "\n\n" . self::url('mesaj/' . $mid));
+        global $wpdb; $alici = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT uye FROM " . self::t('takip') . " WHERE konu=%d", $k->id))); $alici[] = (int) $k->uye;
+        $m = self::mesaj($mid); $ad = self::uye($uid)->ad;
+        foreach (array_unique($alici) as $a) {
+            if (!$a || $a === (int) $uid || get_user_meta($a, 'sxf_eposta_kapali', true)) continue; $u = get_userdata($a); if (!$u || !$u->user_email) continue;
+            $key = 'sxf_bil_' . $k->id . '_' . $a; if (get_transient($key)) continue; set_transient($key, 1, 6 * HOUR_IN_SECONDS);
+            wp_mail($u->user_email, ((int) $k->uye === $a ? 'Konunuza yeni cevap: ' : 'Takip ettiğiniz konuda yeni cevap: ') . $k->baslik, $ad . ' yazdı:' . "\n\n" . self::ozet($m ? $m->icerik : '', 300) . "\n\nCevabı okumak için: " . self::url('mesaj/' . $mid) . "\n\nE-posta bildirimlerini forum profilinizden kapatabilirsiniz: " . self::uye_url($a));
+        }
     }
     private function begen() {
         if (!wp_verify_nonce(isset($_POST['_sxf']) ? $_POST['_sxf'] : '', 'sxf_yaz')) wp_send_json_error('Oturum süresi doldu.');
@@ -958,6 +978,7 @@ class SXF_Gorunum {
 .sxf-reklam{margin:6px 0 20px;padding:8px 0 4px;text-align:center;min-height:100px;overflow:hidden;clear:both}.sxf-reklam-et{display:block;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#a0aec0;margin-bottom:6px}.sxf-reklam ins{display:block;margin:0 auto}
 .sxf-kat .sxf-reklam{margin:0;padding:12px 18px 10px;border-bottom:1px solid #eef2f7;background:#fcfdff}.sxf-reklam-konu_ilk,.sxf-reklam-konu_ara{margin:4px 0 22px}
 .osc-yzt-fab{display:none!important}
+.sxf-takip.on{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8!important}.sxf-bb-d{display:flex;gap:8px;flex-wrap:wrap}.sxf-onay-l{display:flex;gap:8px;align-items:center;font-size:14px;color:#334155}
 .sxf-rozetler{display:flex;flex-wrap:wrap;justify-content:center;gap:3px;margin-top:2px}.sxf-rozetler span{width:26px;height:26px;display:grid;place-items:center;border-radius:8px;background:#fff;border:1px solid #e2e8f0;font-size:14px;cursor:help}
 .r-b{background:linear-gradient(135deg,#0f766e,#2563eb);color:#fff}
 .sxf-seviye{display:flex;flex-direction:column;gap:8px;margin-bottom:14px;max-width:420px}.sxf-seviye .sxf-rutbe{align-self:flex-start;font-size:13px}.sxf-ilerle{height:8px;border-radius:99px;background:#e2e8f0;overflow:hidden}.sxf-ilerle i{display:block;height:100%;background:linear-gradient(90deg,#2563eb,#7c3aed);border-radius:99px}.sxf-seviye small{color:var(--g);font-size:12.5px}
@@ -999,6 +1020,7 @@ document.querySelectorAll('[data-editor]').forEach(function(f){
 document.querySelectorAll('[data-alinti]').forEach(function(b){b.onclick=function(){var ta=document.querySelector('#sxf-cevap textarea[name=icerik]');if(!ta)return;var h=document.querySelector('[data-ham="'+b.dataset.alinti+'"]').value.replace(/\[quote[^\]]*\][\s\S]*?\[\/quote\]\s*/g,'').trim();
   ta.value+=(ta.value?'\n':'')+'[quote='+b.dataset.ad+']'+h+'[/quote]\n';document.getElementById('sxf-cevap').scrollIntoView({behavior:'smooth'});setTimeout(function(){ta.focus();ta.selectionStart=ta.selectionEnd=ta.value.length;},300);};});
 document.querySelectorAll('[data-begen]').forEach(function(b){b.onclick=function(){if(b.disabled)return;b.disabled=true;post({sxf_islem:'begen',mesaj:b.dataset.begen}).then(function(r){b.disabled=false;if(!r.success)return tost(r.data||'Olmadı');b.classList.toggle('on',r.data.on);b.querySelector('span').textContent=r.data.n;}).catch(function(){b.disabled=false;});};});
+document.querySelectorAll('[data-takip]').forEach(function(b){b.onclick=function(){b.disabled=true;post({sxf_islem:'takip',konu:b.dataset.takip}).then(function(r){b.disabled=false;if(!r.success)return tost(r.data||'Olmadı');b.classList.toggle('on',r.data.on);b.textContent=r.data.on?'🔔 Takip ediliyor':'🔕 Takip et';tost(r.data.on?'Konuya yeni cevap gelince e-posta alacaksınız.':'Konu takibi bırakıldı.');}).catch(function(){b.disabled=false;});};});
 document.querySelectorAll('[data-sikayet]').forEach(function(b){b.onclick=function(){var n=prompt('Bu mesajı neden bildiriyorsunuz? (spam, hakaret, kişisel bilgi…)');if(n===null)return;post({sxf_islem:'sikayet',mesaj:b.dataset.sikayet,neden:n}).then(function(r){tost(r.success?r.data:(r.data||'Gönderilemedi'));});};});
 document.querySelectorAll('[data-kopya]').forEach(function(a){a.onclick=function(e){if(!navigator.clipboard)return;e.preventDefault();navigator.clipboard.writeText(a.href).then(function(){tost('Mesaj bağlantısı kopyalandı');});};});
 JS
@@ -1007,5 +1029,6 @@ JS
 }
 
 require_once __DIR__ . '/baslangic.php';
+require_once __DIR__ . '/ekler.php';
 SXF::o();
 }
