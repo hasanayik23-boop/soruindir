@@ -11082,7 +11082,8 @@ class OSC_Forum {
         add_action('template_redirect', array($this, 'yonlendir'), 5);
         foreach (array('sor', 'cevap', 'oy', 'kabul', 'sikayet') as $a) add_action('wp_ajax_osc_sc_' . $a, array($this, 'ajax_' . $a));
         add_action('wp_ajax_nopriv_osc_sc_sor', array($this, 'ajax_misafir_sor'));
-        add_action('template_redirect', array($this, 'arama_kaydet'), 1); add_action('wp_ajax_nopriv_osc_sc_cevap', array($this, 'giris_gerek'));
+        add_action('template_redirect', array($this, 'arama_kaydet'), 1); add_action('wp_ajax_nopriv_osc_sc_cevap', array($this, 'ajax_misafir_cevap'));
+        add_action('wp_ajax_nopriv_osc_sc_pow', array($this, 'ajax_pow')); add_action('wp_ajax_osc_sc_pow', array($this, 'ajax_pow'));
         add_action('transition_post_status', function ($y, $e, $p) { if ($p->post_type === self::TUR && $y === 'publish' && $e !== 'publish') { delete_transient('osc_sc_sayi'); } }, 10, 3);
         add_action('admin_init', array($this, 'ayar_kayit'));
         add_action('admin_menu', array($this, 'onay_menu'));
@@ -11126,11 +11127,10 @@ class OSC_Forum {
 <?php } ?></div>
 <?php }
     /** üye olmadan soru: takma adla, her zaman onaya düşer */
+    public function ajax_pow() { nocache_headers(); wp_send_json_success(OSC_Sc_YZ::jeton()); }
     public function ajax_misafir_sor() {
-        check_ajax_referer('osc_sc', 'nonce');
-        if (!empty($_POST['web'])) wp_send_json_error('Gönderilemedi.');
-        $z = (int) ($_POST['z'] ?? 0); $zs = (string) ($_POST['zs'] ?? '');
-        if (!$z || !hash_equals(wp_hash('osc_sc' . $z), $zs) || time() - $z < 8) wp_send_json_error('Biraz yavaş: lütfen yazdıklarınızı kontrol edip tekrar gönderin.');
+        if (class_exists('OSC_Sc_YZ') && !OSC_Sc_YZ::ayar()['misafir_soru']) wp_send_json_error('Soru sormak için giriş yapın.');
+        $hg = OSC_Sc_YZ::denetle_misafir(); if ($hg) wp_send_json_error($hg);
         $ip = md5(OSC_Tk::ip() . wp_salt('nonce')); $kh = 'osc_scm_h_' . $ip; $kg = 'osc_scm_g_' . $ip;
         if ((int) get_transient($kh) >= 2 || (int) get_transient($kg) >= 5) wp_send_json_error('Kısa sürede çok fazla soru gönderdiniz. Daha sonra tekrar deneyin ya da üye olun.');
         if ((int) wp_count_posts(self::TUR)->pending >= 200) wp_send_json_error('Şu anda misafir sorusu alınamıyor. Üye olarak sorabilirsiniz.');
@@ -11144,11 +11144,40 @@ class OSC_Forum {
         $yasak = array_filter(array_map('trim', explode("\n", mb_strtolower((string) get_option('osc_sc_yasak', ''), 'UTF-8'))));
         foreach ($yasak as $y) if ($y !== '' && mb_strpos(mb_strtolower($duz . ' ' . $ad, 'UTF-8'), $y) !== false) wp_send_json_error('Sorunuz uygun olmayan ifadeler içeriyor.');
         $ders = in_array($_POST['ders'] ?? '', self::$dersler, true) ? $_POST['ders'] : 'Diğer'; $sv = max(0, min(12, (int) ($_POST['sinif'] ?? 0)));
+        OSC_Sc_YZ::harca();
         $id = wp_insert_post(array('post_type' => self::TUR, 'post_title' => $b, 'post_content' => $m, 'post_status' => 'pending', 'post_author' => 0, 'comment_status' => 'open', 'post_date_gmt' => current_time('mysql', true)), true);
         if (is_wp_error($id) || !$id) wp_send_json_error('Kaydedilemedi.');
         update_post_meta($id, '_sc_ders', $ders); update_post_meta($id, '_sc_sinif', $sv); update_post_meta($id, '_sc_oy', 0); update_post_meta($id, '_sc_misafir', $ad); update_post_meta($id, '_sc_iz', $ip);
         set_transient($kh, (int) get_transient($kh) + 1, HOUR_IN_SECONDS); set_transient($kg, (int) get_transient($kg) + 1, DAY_IN_SECONDS);
         wp_send_json_success(array('url' => self::url(), 'onay' => 0));
+    }
+    /** üye olmadan cevap: takma adla, her zaman onaya düşer */
+    public function ajax_misafir_cevap() {
+        if (!OSC_Sc_YZ::ayar()['misafir_cevap']) wp_send_json_error('Cevap yazmak için giriş yapın.');
+        $qid = (int) ($_POST['soru'] ?? 0); $q = get_post($qid);
+        if (!$q || $q->post_type !== self::TUR || $q->post_status !== 'publish' || get_post_meta($qid, '_sc_kilit', true)) wp_send_json_error('Bu soruya cevap yazılamıyor.');
+        $hg = OSC_Sc_YZ::denetle_misafir(); if ($hg) wp_send_json_error($hg);
+        $ip = md5(OSC_Tk::ip() . wp_salt('nonce')); $kh = 'osc_scmc_h_' . $ip; $kg = 'osc_scmc_g_' . $ip;
+        if ((int) get_transient($kh) >= 3 || (int) get_transient($kg) >= 8) wp_send_json_error('Kısa sürede çok fazla cevap gönderdiniz. Daha sonra tekrar deneyin ya da üye olun.');
+        if ((int) get_comments(array('type' => 'osc_cevap', 'status' => 'hold', 'count' => true)) >= 300) wp_send_json_error('Şu anda misafir cevabı alınamıyor. Üye olarak yazabilirsiniz.');
+        $ad = trim(preg_replace('/\s+/u', ' ', sanitize_text_field(wp_unslash($_POST['takma'] ?? '')))); $m = self::temiz($_POST['metin'] ?? ''); $duz = trim(preg_replace('/\s+/u', ' ', $m));
+        if (mb_strlen($ad, 'UTF-8') < 2 || mb_strlen($ad, 'UTF-8') > 30) wp_send_json_error('Takma adınız 2–30 karakter olmalı.');
+        if (mb_strlen($duz, 'UTF-8') < 15 || mb_strlen($duz, 'UTF-8') > 3000) wp_send_json_error('Cevabınız 15–3000 karakter olmalı.');
+        if (preg_match('#(https?://|www\.|\.com\b|\.net\b|@)#i', $duz . ' ' . $ad)) wp_send_json_error('Misafir cevaplarında bağlantı ve e-posta adresi kullanılamaz.');
+        if (preg_match('/(.)\1{9,}/u', $duz)) wp_send_json_error('Lütfen anlamlı bir metin yazın.');
+        $yasak = array_filter(array_map('trim', explode("\n", mb_strtolower((string) get_option('osc_sc_yasak', ''), 'UTF-8'))));
+        foreach ($yasak as $y) if ($y !== '' && mb_strpos(mb_strtolower($duz . ' ' . $ad, 'UTF-8'), $y) !== false) wp_send_json_error('Cevabınız uygun olmayan ifadeler içeriyor.');
+        OSC_Sc_YZ::harca();
+        $cid = wp_insert_comment(array('comment_post_ID' => $qid, 'comment_content' => $m, 'comment_type' => 'osc_cevap', 'user_id' => 0, 'comment_author' => $ad, 'comment_author_email' => '', 'comment_approved' => 0, 'comment_author_IP' => ''));
+        if (!$cid) wp_send_json_error('Kaydedilemedi.');
+        update_comment_meta($cid, '_sc_misafir', $ad); set_transient($kh, (int) get_transient($kh) + 1, HOUR_IN_SECONDS); set_transient($kg, (int) get_transient($kg) + 1, DAY_IN_SECONDS);
+        wp_send_json_success(array('onay' => 0));
+    }
+    /** cevabın yazar satırı: yapay zekâ / misafir / üye */
+    private static function cevap_yazar($c) {
+        if (get_comment_meta($c->comment_ID, '_sc_yz', true)) return '<em class="yz">🤖 Yapay zekâ cevabı</em><span title="Yapay zekâ tarafından üretildi ve otomatik denetimden geçti; yine de hata içerebilir.">kontrol ederek kullanın</span>';
+        $mi = get_comment_meta($c->comment_ID, '_sc_misafir', true); if ($mi) return '<b style="color:#46607A">' . esc_html($mi) . '</b><em>Misafir</em>';
+        return self::yazar((int) $c->user_id);
     }
     /** sitede yapılan aramaları sayar (Soru-Cevap › Otomatik sorular › Çok arananlar) */
     public function arama_kaydet() {
@@ -11282,7 +11311,7 @@ class OSC_Forum {
 .sc-bos{text-align:center;padding:40px 20px;color:#5B7189;background:#fff;border:1px dashed #C9DCF0;border-radius:18px}
 @media(max-width:640px){.sc-iki{grid-template-columns:1fr}.sc-say{flex-basis:52px}}
 </style>'; }
-    private static function hs_stil() { return '<style>.sc-et .hs{background:#FEF3C7!important;color:#92400E!important;font-style:normal}</style>'; }
+    private static function hs_stil() { return '<style>.sc-et .hs{background:#FEF3C7!important;color:#92400E!important;font-style:normal}.sc-et .yz{background:#EDE9FE!important;color:#5B21B6!important;font-style:normal}</style>'; }
     private static function form_ek() { $z = time(); return '<input type="text" name="web" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true"><input type="hidden" name="z" value="' . $z . '"><input type="hidden" name="zs" value="' . esc_attr(wp_hash('osc_sc' . $z)) . '"><input type="hidden" name="nonce" value="' . esc_attr(wp_create_nonce('osc_sc')) . '">'; }
     private static function giris_url() { return class_exists('OSC_Sinav') ? OSC_Sinav::sayfa_url('osc_sp_uye_sayfa', array('git' => home_url(add_query_arg(array())))) : wp_login_url(); }
     private static function yazar($uid) {
@@ -11312,8 +11341,9 @@ class OSC_Forum {
     public function sor_sayfa() {
         $h = self::stil() . '<div class="sc" style="max-width:760px"><a href="' . esc_url(self::url()) . '" style="color:#5B7189;font-weight:600">‹ Soru-Cevap</a><div class="sc-kart"><h1>Soru sor</h1>';
         if (!is_user_logged_in()) $h .= '<p class="sc-misafir" style="background:#F5F9FE;border:1px solid #DCEAF7;border-radius:12px;padding:10px 14px;color:#46607A;font-size:14.5px">Üye olmadan da soru sorabilirsiniz; misafir soruları kısa bir kontrolden sonra yayımlanır. <a href="' . esc_url(self::giris_url()) . '" style="font-weight:700">Giriş yapın ya da ücretsiz üye olun</a>, sorunuz hemen yayımlansın.</p>';
-        $h .= '<form class="sc-form" data-sc="sor">' . self::form_ek() . (is_user_logged_in() ? '' : '<label>Takma adınız<input name="takma" maxlength="30" required placeholder="Örn: Ece (8. sınıf)"></label>') . '<label>Başlık<input name="baslik" maxlength="150" required placeholder="Örn: Üslü ifadelerde negatif kuvvet nasıl hesaplanır?"></label><div class="sc-iki"><label>Ders<select name="ders" required>' . implode('', array_map(function ($x) { return '<option>' . esc_html($x) . '</option>'; }, self::$dersler)) . '</select></label><label>Sınıf<select name="sinif"><option value="0">Seçin</option>' . implode('', array_map(function ($x) { return '<option value="' . $x . '">' . $x . '. sınıf</option>'; }, range(1, 12))) . '</select></label></div><label>Sorunuz<textarea name="metin" required placeholder="Soruyu ve nerede takıldığınızı yazın. Ne denediğinizi de eklerseniz daha hızlı yardım alırsınız."></textarea></label><p class="sc-not">Kişisel bilgi (telefon, adres, okul numarası) paylaşmayın. Reklam ve uygunsuz içerik silinir. Yeni üyelerin ilk gönderileri kısa bir kontrolden sonra yayımlanır.</p><div class="sc-msj"></div><button class="sc-btn" type="submit">Soruyu gönder</button></form>';
-        $h .= '</div></div>' . self::betik();
+        if (!is_user_logged_in() && !OSC_Sc_YZ::ayar()['misafir_soru']) $h .= '<a class="sc-btn" href="' . esc_url(self::giris_url()) . '">Giriş yap / üye ol</a>'; else
+        $h .= '<form class="sc-form" data-sc="sor"' . (is_user_logged_in() ? '' : ' data-pow="1"') . '>' . self::form_ek() . (is_user_logged_in() ? '' : OSC_Sc_YZ::form_alanlari() . '<label>Takma adınız<input name="takma" maxlength="30" required placeholder="Örn: Ece (8. sınıf)"></label>') . '<label>Başlık<input name="baslik" maxlength="150" required placeholder="Örn: Üslü ifadelerde negatif kuvvet nasıl hesaplanır?"></label><div class="sc-iki"><label>Ders<select name="ders" required>' . implode('', array_map(function ($x) { return '<option>' . esc_html($x) . '</option>'; }, self::$dersler)) . '</select></label><label>Sınıf<select name="sinif"><option value="0">Seçin</option>' . implode('', array_map(function ($x) { return '<option value="' . $x . '">' . $x . '. sınıf</option>'; }, range(1, 12))) . '</select></label></div><label>Sorunuz<textarea name="metin" required placeholder="Soruyu ve nerede takıldığınızı yazın. Ne denediğinizi de eklerseniz daha hızlı yardım alırsınız."></textarea></label><p class="sc-not">Kişisel bilgi (telefon, adres, okul numarası) paylaşmayın. Reklam ve uygunsuz içerik silinir. Yeni üyelerin ilk gönderileri kısa bir kontrolden sonra yayımlanır.</p><div class="sc-msj"></div><button class="sc-btn" type="submit">Soruyu gönder</button></form>';
+        $h .= '</div></div>' . self::betik() . (is_user_logged_in() ? '' : OSC_Sc_YZ::betik());
         OSC_Tk::sayfa('Soru sor', 'Takıldığın ders sorusunu sor; öğretmenler ve arkadaşların cevaplasın.', $h, home_url('/soru-cevap/sor/'));
     }
     public function detay($id) {
@@ -11331,18 +11361,19 @@ class OSC_Forum {
         $h .= '<h2 style="margin:26px 0 4px !important;font-size:19px">' . count($cv) . ' cevap</h2>';
         foreach ($cv as $c) {
             $k = (int) $c->comment_ID === $kb;
-            $h .= '<div class="sc-c' . ($k ? ' kabul' : '') . '" id="c' . (int) $c->comment_ID . '">' . ($k ? '<span class="rozet">✓ Çözüm olarak seçildi</span>' : '') . '<span class="sc-et" style="margin:0">' . self::yazar((int) $c->user_id) . '<span>· ' . esc_html(human_time_diff(strtotime($c->comment_date_gmt . ' UTC')) . ' önce') . '</span></span><div class="sc-metin">' . esc_html($c->comment_content) . '</div><div class="sc-eylem">' . $oyb('c', (int) $c->comment_ID, 'get_comment_meta') . ($sahip && !$k && (int) $c->user_id !== (int) $p->post_author ? '<button type="button" data-sce="kabul" data-id="' . (int) $c->comment_ID . '">✓ Çözüm olarak seç</button>' : '') . ($uid ? '<button type="button" data-sce="sikayet" data-tip="c" data-id="' . (int) $c->comment_ID . '">⚑ Bildir</button>' : '') . '</div></div>';
+            $h .= '<div class="sc-c' . ($k ? ' kabul' : '') . '" id="c' . (int) $c->comment_ID . '">' . ($k ? '<span class="rozet">✓ Çözüm olarak seçildi</span>' : '') . '<span class="sc-et" style="margin:0">' . self::cevap_yazar($c) . '<span>· ' . esc_html(human_time_diff(strtotime($c->comment_date_gmt . ' UTC')) . ' önce') . '</span></span><div class="sc-metin">' . esc_html($c->comment_content) . '</div><div class="sc-eylem">' . $oyb('c', (int) $c->comment_ID, 'get_comment_meta') . ($sahip && !$k && (int) $c->user_id !== (int) $p->post_author ? '<button type="button" data-sce="kabul" data-id="' . (int) $c->comment_ID . '">✓ Çözüm olarak seç</button>' : '') . ($uid ? '<button type="button" data-sce="sikayet" data-tip="c" data-id="' . (int) $c->comment_ID . '">⚑ Bildir</button>' : '') . '</div></div>';
         }
         if (!$cv) $h .= '<div class="sc-bos" style="margin-top:10px">Henüz cevap yok. İlk cevabı sen yaz!</div>';
         $h .= '<div class="sc-kart"><h2 style="margin:0 0 10px !important;font-size:18px">Cevabın</h2>';
-        if (!$uid) $h .= '<p style="margin:0 0 10px !important">Cevap yazmak için giriş yapın.</p><a class="sc-btn" href="' . esc_url(self::giris_url()) . '">Giriş yap / üye ol</a>';
+        if (!$uid && $p->post_status === 'publish' && OSC_Sc_YZ::ayar()['misafir_cevap']) $h .= '<p style="margin:0 0 10px !important;color:#5B7189;font-size:14.5px">Üye olmadan da cevap yazabilirsiniz; misafir cevapları kısa bir kontrolden sonra yayımlanır. <a href="' . esc_url(self::giris_url()) . '" style="font-weight:700">Giriş yapın</a>, cevabınız hemen yayımlansın ve XP kazanın.</p><form class="sc-form" data-sc="cevap" data-pow="1">' . self::form_ek() . OSC_Sc_YZ::form_alanlari() . '<input type="hidden" name="soru" value="' . $id . '"><label>Takma adınız<input name="takma" maxlength="30" required placeholder="Örn: Mehmet Öğretmen"></label><textarea name="metin" required placeholder="Çözümü adım adım açıklayın. Yalnızca cevabı değil, nasıl bulunduğunu da yazın."></textarea><div class="sc-msj"></div><button class="sc-btn" type="submit">Cevabı gönder</button></form>';
+        elseif (!$uid) $h .= '<p style="margin:0 0 10px !important">Cevap yazmak için giriş yapın.</p><a class="sc-btn" href="' . esc_url(self::giris_url()) . '">Giriş yap / üye ol</a>';
         elseif ($p->post_status === 'publish') $h .= '<form class="sc-form" data-sc="cevap">' . self::form_ek() . '<input type="hidden" name="soru" value="' . $id . '"><textarea name="metin" required placeholder="Çözümü adım adım açıklayın. Yalnızca cevabı değil, nasıl bulunduğunu da yazın."></textarea><div class="sc-msj"></div><button class="sc-btn" type="submit">Cevabı gönder</button></form>';
         $h .= '</div>';
         $ben = new WP_Query(array('post_type' => self::TUR, 'post_status' => 'publish', 'posts_per_page' => 5, 'post__not_in' => array($id), 'meta_key' => '_sc_ders', 'meta_value' => get_post_meta($id, '_sc_ders', true), 'no_found_rows' => true));
         if ($ben->posts) { $h .= '<h2 style="margin:26px 0 8px !important;font-size:18px">Benzer sorular</h2><div class="sc-l">'; foreach ($ben->posts as $b) $h .= '<a class="sc-s" href="' . esc_url(self::url($b->ID)) . '"><span style="flex:1"><h3 style="font-size:15px">' . esc_html($b->post_title) . '</h3></span></a>'; $h .= '</div>'; }
-        $h .= '</div>' . self::betik();
+        $h .= '</div>' . self::betik() . ($uid ? '' : OSC_Sc_YZ::betik());
         $ld = array('@context' => 'https://schema.org', '@type' => 'QAPage', 'mainEntity' => array('@type' => 'Question', 'name' => $p->post_title, 'text' => wp_trim_words($p->post_content, 80), 'answerCount' => count($cv), 'dateCreated' => get_post_time('c', true, $p), 'author' => array('@type' => (get_post_meta($id, '_sc_oto', true) || get_post_meta($id, '_sc_aranan', true)) ? 'Organization' : 'Person', 'name' => self::soru_yazar_ad($p))));
-        foreach ($cv as $c) { $a = array('@type' => 'Answer', 'text' => wp_trim_words($c->comment_content, 120), 'upvoteCount' => (int) get_comment_meta($c->comment_ID, '_sc_oy', true), 'dateCreated' => mysql2date('c', $c->comment_date_gmt), 'url' => self::url($id) . '#c' . $c->comment_ID, 'author' => array('@type' => 'Person', 'name' => OSC_Tk::kisa_ad((int) $c->user_id))); if ((int) $c->comment_ID === $kb) $ld['mainEntity']['acceptedAnswer'] = $a; else $ld['mainEntity']['suggestedAnswer'][] = $a; }
+        foreach ($cv as $c) { if (get_comment_meta($c->comment_ID, '_sc_yz', true)) continue; $mi = get_comment_meta($c->comment_ID, '_sc_misafir', true); $a = array('@type' => 'Answer', 'text' => wp_trim_words($c->comment_content, 120), 'upvoteCount' => (int) get_comment_meta($c->comment_ID, '_sc_oy', true), 'dateCreated' => mysql2date('c', $c->comment_date_gmt), 'url' => self::url($id) . '#c' . $c->comment_ID, 'author' => array('@type' => 'Person', 'name' => $mi ? $mi : OSC_Tk::kisa_ad((int) $c->user_id))); if ((int) $c->comment_ID === $kb) $ld['mainEntity']['acceptedAnswer'] = $a; else $ld['mainEntity']['suggestedAnswer'][] = $a; }
         OSC_Tk::sayfa($p->post_title, $p->post_content, $h, self::url($id), $ld);
     }
 }
@@ -11679,4 +11710,208 @@ class OSC_Sc_Oto {
     }
 }
 if (class_exists('OSC_Forum')) OSC_Sc_Oto::kur();
+}
+
+/* =====================================================================
+ * Soru-Cevap: yapay zekâ cevapları (ücretsiz kotalarla, sırayla)
+ *  - Ücretsiz Gemini anahtarı + OpenAI uyumlu ücretsiz sağlayıcılar (Groq, OpenRouter, Cerebras, Mistral…)
+ *  - Kotası dolan sağlayıcı bekletilir, sıradaki denenir; kota yenilenince yeniden kullanılır
+ *  - Cevap ikinci bir denetimden geçer; uygun değilse yayımlanmaz
+ *  - Cevaplar “🤖 Yapay zekâ cevabı” etiketiyle görünür
+ * ===================================================================== */
+if (!class_exists('OSC_Sc_YZ')) {
+class OSC_Sc_YZ {
+    const HAZIR = array(
+        'groq' => array('Groq', 'https://api.groq.com/openai/v1/chat/completions', 'llama-3.3-70b-versatile', 'https://console.groq.com/keys'),
+        'openrouter' => array('OpenRouter (ücretsiz modeller)', 'https://openrouter.ai/api/v1/chat/completions', 'meta-llama/llama-3.3-70b-instruct:free', 'https://openrouter.ai/keys'),
+        'cerebras' => array('Cerebras', 'https://api.cerebras.ai/v1/chat/completions', 'llama-3.3-70b', 'https://cloud.cerebras.ai'),
+        'mistral' => array('Mistral (ücretsiz deneme planı)', 'https://api.mistral.ai/v1/chat/completions', 'mistral-small-latest', 'https://console.mistral.ai/api-keys'),
+    );
+    public static function kur() {
+        add_action('admin_menu', function () { add_submenu_page('edit.php?post_type=osc_soru', 'Yapay zekâ cevapları', 'Yapay zekâ cevapları', 'manage_options', 'osc-sc-yz', array('OSC_Sc_YZ', 'sayfa')); }, 31);
+        add_action('admin_init', array(__CLASS__, 'islem'));
+        add_action('osc_sc_yz_calis', array(__CLASS__, 'calis'));
+        add_action('init', function () { if (!wp_next_scheduled('osc_sc_yz_calis')) wp_schedule_event(time() + 300, 'hourly', 'osc_sc_yz_calis'); }, 40);
+        // yeni yayımlanan soru: bekleme süresi sonunda bir kez dene
+        add_action('transition_post_status', function ($y, $e, $p) { if ($p->post_type === 'osc_soru' && $y === 'publish' && $e !== 'publish' && OSC_Sc_YZ::ayar()['acik']) wp_schedule_single_event(time() + 60 * max(1, (int) OSC_Sc_YZ::ayar()['bekle']) + 30, 'osc_sc_yz_calis'); }, 20, 3);
+    }
+    public static function ayar() { return wp_parse_args((array) get_option('osc_sc_yz', array()), array('acik' => 0, 'gunluk' => 40, 'bekle' => 10, 'denetim' => 1, 'ekip_atla' => 1, 'saglayici' => array(), 'ts_site' => '', 'ts_gizli' => '', 'misafir_cevap' => 1, 'misafir_soru' => 1)); }
+    /** kullanılabilir sağlayıcılar: [anahtar, ad, tür] (ücretsiz Gemini önce) */
+    public static function liste($hepsi = false) {
+        $a = self::ayar(); $l = array();
+        if (trim((string) get_option('osc_gemini_ucretsiz_key')) && class_exists('OSC_YZ_API')) $l[] = array('gemini', 'Gemini (ücretsiz anahtar)', 'gemini');
+        foreach ((array) $a['saglayici'] as $i => $s) if (!empty($s['acik']) && !empty($s['anahtar']) && !empty($s['url']) && !empty($s['model'])) $l[] = array('s' . $i, $s['ad'] ?: 'Sağlayıcı ' . ($i + 1), 'oa', $s);
+        if ($hepsi) return $l;
+        return array_values(array_filter($l, function ($x) { return !OSC_Sc_YZ::bekliyor($x[0]); }));
+    }
+    public static function bekliyor($k) { if ($k === 'gemini' && get_transient('osc_yz_ucretsiz_doldu')) return true; $t = (int) get_option('osc_sc_yz_bekle_' . $k); return $t > time(); }
+    private static function beklet($k, $sn, $neden) { update_option('osc_sc_yz_bekle_' . $k, time() + max(60, (int) $sn), false); update_option('osc_sc_yz_hata_' . $k, wp_date('d.m H:i') . ' · ' . mb_substr($neden, 0, 180), false); }
+    /** kota sıfırlanma süresini yanıttan tahmin et */
+    private static function sure($r, $govde) {
+        $ra = wp_remote_retrieve_header($r, 'retry-after'); if ($ra !== '' && is_numeric($ra)) return (int) $ra + 5;
+        foreach (array('x-ratelimit-reset-requests', 'x-ratelimit-reset-tokens', 'x-ratelimit-reset') as $h) { $v = (string) wp_remote_retrieve_header($r, $h); if ($v === '') continue;
+            if (is_numeric($v)) return $v > 1e12 ? (int) ($v / 1000) - time() + 5 : ($v > 1e9 ? (int) $v - time() + 5 : (int) $v + 5);
+            if (preg_match('/(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)s)?/', $v, $m)) { $s = (int) @$m[1] * 3600 + (int) @$m[2] * 60 + (int) ceil((float) @$m[3]); if ($s > 0) return $s + 5; } }
+        if (preg_match('/per\s*day|daily|PerDay|günlük/i', $govde)) { $t = new DateTime('tomorrow 00:10', new DateTimeZone('UTC')); return $t->getTimestamp() - time(); }
+        return HOUR_IN_SECONDS;
+    }
+    /** tek sağlayıcıya istem gönder: metin ya da WP_Error */
+    private static function sor($s, $istem, $max = 900) {
+        if ($s[2] === 'gemini') { $t = OSC_YZ_API::tek('gemini_ucretsiz', $istem, $max, 40); if (is_wp_error($t) && preg_match('/quota|limit|429|exhaust/i', $t->get_error_message())) self::beklet('gemini', HOUR_IN_SECONDS, $t->get_error_message()); return $t; }
+        $c = $s[3];
+        $r = wp_remote_post($c['url'], array('timeout' => 45, 'headers' => array('Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $c['anahtar'], 'HTTP-Referer' => home_url('/'), 'X-Title' => get_bloginfo('name')), 'body' => wp_json_encode(array('model' => $c['model'], 'temperature' => 0.2, 'max_tokens' => $max, 'messages' => array(array('role' => 'user', 'content' => $istem))))));
+        if (is_wp_error($r)) { self::beklet($s[0], 600, $r->get_error_message()); return $r; }
+        $kod = (int) wp_remote_retrieve_response_code($r); $govde = wp_remote_retrieve_body($r); $j = json_decode($govde, true);
+        if ($kod === 200 && isset($j['choices'][0]['message']['content'])) { delete_option('osc_sc_yz_hata_' . $s[0]); return (string) $j['choices'][0]['message']['content']; }
+        $m = isset($j['error']['message']) ? $j['error']['message'] : 'HTTP ' . $kod;
+        if ($kod === 429 || preg_match('/quota|rate.?limit|credit/i', $m)) self::beklet($s[0], self::sure($r, $govde), $m);
+        elseif ($kod === 401 || $kod === 403) self::beklet($s[0], 12 * HOUR_IN_SECONDS, 'Anahtar geçersiz: ' . $m);
+        elseif ($kod === 404 || $kod === 400) self::beklet($s[0], 6 * HOUR_IN_SECONDS, 'Model ya da istek hatalı: ' . $m);
+        else self::beklet($s[0], 900, $m);
+        return new WP_Error('yz' . $kod, $m);
+    }
+    private static function json($t) { if (!is_string($t)) return null; $t = trim(preg_replace('/^```(?:json)?|```$/m', '', trim($t))); $d = json_decode($t, true); if (!is_array($d) && preg_match('/\{.*\}/s', $t, $m)) $d = json_decode($m[0], true); return is_array($d) ? $d : null; }
+    /** sağlayıcıları sırayla dener; [veri, sağlayıcı anahtarı] */
+    private static function iste($istem, $haric = '') {
+        $l = self::liste(); if ($haric && count($l) > 1) usort($l, function ($a, $b) use ($haric) { return ($a[0] === $haric) - ($b[0] === $haric); });
+        foreach ($l as $s) { $t = self::sor($s, $istem); if (is_wp_error($t)) continue; $d = self::json($t); if ($d) return array($d, $s); }
+        return array(null, null);
+    }
+    private static function temiz_cevap($t) {
+        $t = trim(str_replace(array("\r", '**', '__', '###', '##'), array('', '', '', '', ''), (string) $t));
+        $t = preg_replace('/^\s*#\s*/m', '', $t); $t = preg_replace('/\\\\\(|\\\\\)|\\\\\[|\\\\\]|\$\$?/', '', $t);
+        $t = preg_replace('/\n{3,}/', "\n\n", $t); return trim($t);
+    }
+    /** bir soruyu cevapla: [durum, açıklama] durum: ok | red | kota */
+    public static function cevapla($p) {
+        $ders = (string) get_post_meta($p->ID, '_sc_ders', true); $sn = (int) get_post_meta($p->ID, '_sc_sinif', true);
+        $istem = "Sen Türkiye’de Millî Eğitim Bakanlığı öğretim programlarını çok iyi bilen, alanında uzman ve dikkatli bir öğretmensin. Bir eğitim sitesinin Soru-Cevap bölümünde aşağıdaki soru soruldu.\n"
+            . "Ders: " . ($ders ?: 'belirtilmemiş') . "\nSınıf: " . ($sn ? $sn . '. sınıf' : 'belirtilmemiş') . "\nSoru başlığı: " . $p->post_title . "\nSoru metni: " . wp_strip_all_tags($p->post_content) . "\n\n"
+            . "Kurallar:\n- Türkçe, açık, sınıf seviyesine uygun ve doğru bir cevap yaz. Gerekirse adım adım açıkla ve kısa bir örnek ver.\n- En fazla 180 kelime. Başlık, madde işareti için yalnızca “•” kullan; Markdown ve LaTeX kullanma, matematiği düz metinle yaz (ör. x², √2, 3/4).\n- Bilgiden emin değilsen, soru anlaşılmıyorsa, eksikse, eğitimle ilgisizse ya da uygunsuz/kişisel bilgi içeriyorsa cevap yazma ve uygun=false yap.\n- Kaynak, bağlantı veya kişi adı uydurma; kendinden ve yapay zekâ olduğundan bahsetme.\n"
+            . "Yalnızca şu JSON’u döndür: {\"uygun\": true, \"guven\": 0-100 arası sayı, \"cevap\": \"...\"}";
+        list($d, $s) = self::iste($istem);
+        if (!$d) return array('kota', 'Kullanılabilir sağlayıcı yok ya da hepsinin kotası dolu.');
+        $cev = self::temiz_cevap(isset($d['cevap']) ? $d['cevap'] : '');
+        if (empty($d['uygun']) || (int) (isset($d['guven']) ? $d['guven'] : 0) < 70) return array('red', 'Yapay zekâ bu soruyu cevaplamaya uygun bulmadı.');
+        $n = mb_strlen($cev, 'UTF-8');
+        if ($n < 60 || $n > 2500 || preg_match('#https?://|www\.#i', $cev) || !preg_match('/[çğışöüÇĞİŞÖÜ]/u', $cev) || preg_match('/yapay zek[âa]|dil modeli|language model|as an ai/iu', $cev)) return array('red', 'Cevap kalite kontrolünden geçmedi.');
+        if (self::ayar()['denetim']) {
+            $den = "Bir öğretmen gibi denetle. Aşağıdaki cevap, sorunun cevabı olarak doğru mu, soruyla ilgili mi ve " . ($sn ? $sn . '. sınıf' : 'öğrenci') . " seviyesine uygun mu? Küçük üslup sorunlarını önemseme; yalnızca yanlış bilgi, ilgisiz ya da yanıltıcı cevapları reddet.\n\nSoru: " . $p->post_title . "\n" . wp_strip_all_tags($p->post_content) . "\n\nCevap: " . $cev . "\n\nYalnızca şu JSON’u döndür: {\"onay\": true ya da false, \"neden\": \"kısa açıklama\"}";
+            list($k, $s2) = self::iste($den, $s[0]);
+            if (!$k) return array('kota', 'Denetim için sağlayıcı bulunamadı.');
+            if (empty($k['onay'])) return array('red', 'Denetimden geçmedi: ' . mb_substr((string) (isset($k['neden']) ? $k['neden'] : ''), 0, 120));
+        }
+        $cid = wp_insert_comment(array('comment_post_ID' => $p->ID, 'comment_content' => $cev, 'comment_type' => 'osc_cevap', 'user_id' => 0, 'comment_author' => 'Yapay zekâ asistanı', 'comment_author_email' => '', 'comment_approved' => 1));
+        if (!$cid) return array('red', 'Cevap kaydedilemedi.');
+        update_comment_meta($cid, '_sc_yz', $s[1] . (isset($s[3]['model']) ? ' · ' . $s[3]['model'] : ''));
+        update_post_meta($p->ID, '_sc_cevap', (int) get_comments(array('post_id' => $p->ID, 'type' => 'osc_cevap', 'status' => 'approve', 'count' => true)));
+        return array('ok', $s[1]);
+    }
+    /** zamanlanmış görev: sıradaki soruları cevapla */
+    public static function calis($en = 3) {
+        $a = self::ayar(); if (!$a['acik'] || !self::liste() || get_transient('osc_sc_yz_kilit')) return 0; set_transient('osc_sc_yz_kilit', 1, 5 * MINUTE_IN_SECONDS);
+        $g = get_option('osc_sc_yz_gun', array('', 0)); if ($g[0] !== wp_date('Y-m-d')) $g = array(wp_date('Y-m-d'), 0);
+        $q = new WP_Query(array('post_type' => 'osc_soru', 'post_status' => 'publish', 'posts_per_page' => 15, 'orderby' => 'date', 'order' => 'DESC', 'no_found_rows' => true, 'date_query' => array(array('before' => gmdate('Y-m-d H:i:s', time() - 60 * max(1, (int) $a['bekle'])), 'column' => 'post_date_gmt')), 'meta_query' => array(array('key' => '_sc_yz_durum', 'compare' => 'NOT EXISTS'))));
+        $n = 0; $bas = time();
+        foreach ($q->posts as $p) {
+            if ($n >= $en || $g[1] >= (int) $a['gunluk'] || time() - $bas > 70) break;
+            if ($a['ekip_atla'] && get_comments(array('post_id' => $p->ID, 'type' => 'osc_cevap', 'meta_key' => '_sc_ekip', 'count' => true))) { update_post_meta($p->ID, '_sc_yz_durum', 'atla'); continue; }
+            if (get_comments(array('post_id' => $p->ID, 'type' => 'osc_cevap', 'meta_key' => '_sc_yz', 'count' => true))) { update_post_meta($p->ID, '_sc_yz_durum', 'ok'); continue; }
+            list($d, $acik) = self::cevapla($p);
+            if ($d === 'kota') break;                       // kota bitti: sonraki saatte devam
+            update_post_meta($p->ID, '_sc_yz_durum', $d); update_post_meta($p->ID, '_sc_yz_not', $acik);
+            if ($d === 'ok') { $n++; $g[1]++; update_option('osc_sc_yz_gun', $g, false); }
+        }
+        delete_transient('osc_sc_yz_kilit'); return $n;
+    }
+    /* ---------------- yönetim ---------------- */
+    public static function islem() {
+        if (empty($_POST['osc_sc_yz']) || !current_user_can('manage_options')) return; check_admin_referer('osc_sc_yz'); $i = sanitize_key($_POST['osc_sc_yz']); $a = self::ayar(); $git = array('post_type' => 'osc_soru', 'page' => 'osc-sc-yz');
+        if (isset($_POST['gunluk'])) {
+            foreach (array('acik', 'denetim', 'ekip_atla', 'misafir_cevap', 'misafir_soru') as $k) $a[$k] = empty($_POST[$k]) ? 0 : 1;
+            $a['gunluk'] = max(1, min(500, (int) $_POST['gunluk'])); $a['bekle'] = max(1, min(1440, (int) $_POST['bekle']));
+            $a['ts_site'] = sanitize_text_field(wp_unslash($_POST['ts_site'] ?? '')); if (trim((string) ($_POST['ts_gizli'] ?? '')) !== '') $a['ts_gizli'] = sanitize_text_field(wp_unslash($_POST['ts_gizli']));
+            if (!empty($_POST['ts_sil'])) { $a['ts_site'] = ''; $a['ts_gizli'] = ''; }
+            $yeni = array();
+            foreach ((array) ($_POST['s'] ?? array()) as $j => $s) { $s = wp_unslash($s); $eski = isset($a['saglayici'][$j]) ? $a['saglayici'][$j] : array();
+                $o = array('ad' => sanitize_text_field($s['ad'] ?? ''), 'url' => esc_url_raw(trim($s['url'] ?? '')), 'model' => sanitize_text_field($s['model'] ?? ''), 'acik' => empty($s['acik']) ? 0 : 1, 'anahtar' => trim((string) ($s['anahtar'] ?? '')) !== '' ? sanitize_text_field($s['anahtar']) : (isset($eski['anahtar']) ? $eski['anahtar'] : ''));
+                if (!empty($s['sil']) || ($o['url'] === '' && $o['anahtar'] === '')) continue; $yeni[] = $o; }
+            $a['saglayici'] = array_slice($yeni, 0, 8);
+            if (isset($_POST['gemini']) && trim((string) $_POST['gemini']) !== '') update_option('osc_gemini_ucretsiz_key', sanitize_text_field(wp_unslash($_POST['gemini'])));
+            update_option('osc_sc_yz', $a, false); $git['ok'] = 1;
+        }
+        if ($i === 'simdi') { delete_transient('osc_sc_yz_kilit'); $q = new WP_Query(array('post_type' => 'osc_soru', 'post_status' => 'publish', 'posts_per_page' => 1, 'no_found_rows' => true, 'meta_query' => array(array('key' => '_sc_yz_durum', 'compare' => 'NOT EXISTS'))));
+            if (!self::liste()) $git['hata'] = rawurlencode('Kullanılabilir sağlayıcı yok (anahtar girilmedi ya da hepsinin kotası dolu).'); elseif (!$q->posts) $git['hata'] = rawurlencode('Cevaplanacak soru yok.');
+            else { list($d, $acik) = self::cevapla($q->posts[0]); if ($d !== 'kota') { update_post_meta($q->posts[0]->ID, '_sc_yz_durum', $d); update_post_meta($q->posts[0]->ID, '_sc_yz_not', $acik); } $git[$d === 'ok' ? 'cevap' : 'hata'] = $d === 'ok' ? $q->posts[0]->ID : rawurlencode($acik); } }
+        if ($i === 'test') { $o = array(); foreach (self::liste(true) as $s) { delete_option('osc_sc_yz_bekle_' . $s[0]); $t = self::sor($s, 'Yalnızca şu JSON’u döndür: {"tamam": true}', 30); $o[] = $s[1] . ': ' . (is_wp_error($t) ? '✗ ' . mb_substr($t->get_error_message(), 0, 120) : '✓ çalışıyor'); } set_transient('osc_sc_yz_test', $o, 600); $git['test'] = 1; }
+        if ($i === 'sifirla') { global $wpdb; $wpdb->query("DELETE FROM {$wpdb->postmeta} WHERE meta_key='_sc_yz_durum' AND meta_value IN ('red','kota')"); $git['ok'] = 1; }
+        wp_safe_redirect(add_query_arg($git, admin_url('edit.php'))); exit;
+    }
+    public static function sayfa() {
+        $a = self::ayar(); $g = get_option('osc_sc_yz_gun', array('', 0)); $bugun = $g[0] === wp_date('Y-m-d') ? (int) $g[1] : 0;
+        echo '<div class="wrap"><h1>Yapay zekâ cevapları</h1>';
+        if (isset($_GET['ok'])) echo '<div class="notice notice-success"><p>Kaydedildi.</p></div>';
+        if (!empty($_GET['cevap'])) echo '<div class="notice notice-success"><p>Soru cevaplandı. <a href="' . esc_url(OSC_Forum::url((int) $_GET['cevap'])) . '" target="_blank">Gör ↗</a></p></div>';
+        if (!empty($_GET['hata'])) echo '<div class="notice notice-error"><p>' . esc_html(rawurldecode(wp_unslash($_GET['hata']))) . '</p></div>';
+        if (isset($_GET['test']) && ($t = get_transient('osc_sc_yz_test'))) echo '<div class="notice notice-info"><p>' . implode('<br>', array_map('esc_html', $t)) . '</p></div>';
+        echo '<p>Açıksa yayımlanan sorular, beklemeden sonra ücretsiz yapay zekâ kotalarıyla cevaplanır. Sağlayıcılar sırayla denenir: kotası dolan sağlayıcı kota yenilenene kadar bekletilir, sıradaki kullanılır; hepsi doluysa cevaplama bir sonraki saate kalır. Her cevap ikinci bir yapay zekâ denetiminden geçer; soruya uygun ya da doğru bulunmayan cevaplar yayımlanmaz. Cevaplar sitede <b>“🤖 Yapay zekâ cevabı”</b> etiketiyle görünür, istediğinizi yorumlar gibi silebilirsiniz. Bugün: <b>' . $bugun . '</b> cevap.</p>';
+        echo '<form method="post">'; wp_nonce_field('osc_sc_yz');
+        echo '<table class="form-table"><tr><th>Yapay zekâ cevabı</th><td><label><input type="checkbox" name="acik" value="1"' . checked($a['acik'], 1, false) . '> Açık</label></td></tr>';
+        echo '<tr><th>Sınırlar</th><td>Günde en fazla <input type="number" name="gunluk" min="1" max="500" style="width:70px" value="' . (int) $a['gunluk'] . '"> cevap · soru yayımlandıktan <input type="number" name="bekle" min="1" max="1440" style="width:70px" value="' . (int) $a['bekle'] . '"> dakika sonra (önce üyelere fırsat)</td></tr>';
+        echo '<tr><th>Kalite</th><td><label><input type="checkbox" name="denetim" value="1"' . checked($a['denetim'], 1, false) . '> Her cevabı yayımlamadan önce ikinci bir denetimden geçir (önerilir; kotanın iki katı kullanılır)</label><br><label><input type="checkbox" name="ekip_atla" value="1"' . checked($a['ekip_atla'], 1, false) . '> Site ekibinin cevabı olan sorulara yapay zekâ cevabı ekleme</label></td></tr>';
+        $gk = trim((string) get_option('osc_gemini_ucretsiz_key'));
+        echo '<tr><th>① Ücretsiz Gemini</th><td><input type="password" name="gemini" class="regular-text" placeholder="' . ($gk ? 'Kayıtlı (değiştirmek için yeni anahtar yazın)' : 'AIza…') . '" autocomplete="off"> <a href="https://aistudio.google.com/app/apikey" target="_blank">Anahtar al ↗</a><p class="description">Faturalandırması kapalı bir Google AI Studio projesinin anahtarı; Yazılı Hazırla ayarlarındaki “ücretsiz Gemini anahtarı” ile aynıdır. Türkçede en iyi sonucu genellikle bu verir.</p></td></tr>';
+        echo '<tr><th>② Diğer ücretsiz sağlayıcılar</th><td><p class="description" style="margin-top:0">OpenAI uyumlu her sağlayıcı eklenebilir. “Hazır” listesinden seçince adres ve model dolar; anahtarı sağlayıcının sitesinden ücretsiz alın. Model adları zamanla değişebilir: “Bağlantıyı test et” ile kontrol edin.</p><table class="widefat" style="max-width:1100px"><thead><tr><th>Açık</th><th>Ad</th><th>Adres</th><th>Model</th><th>Anahtar</th><th>Durum</th><th></th></tr></thead><tbody>';
+        $l = (array) $a['saglayici']; $l[] = array('ad' => '', 'url' => '', 'model' => '', 'anahtar' => '', 'acik' => 1);
+        foreach ($l as $j => $s) { $k = 's' . $j; $bk = (int) get_option('osc_sc_yz_bekle_' . $k); $hata = (string) get_option('osc_sc_yz_hata_' . $k);
+            $dur = !$s['url'] ? '' : ($bk > time() ? '⏸ ' . esc_html(wp_date('d.m H:i', $bk)) . '’e kadar bekliyor' : '✓ hazır') . ($hata ? '<br><small style="color:#b32d2e">' . esc_html($hata) . '</small>' : '');
+            echo '<tr><td><input type="checkbox" name="s[' . $j . '][acik]" value="1"' . checked(!empty($s['acik']), true, false) . '></td><td>' . (!$s['url'] ? '<select onchange="var h=this.value&&JSON.parse(this.value),r=this.closest(\'tr\');if(h){r.querySelector(\'[name$=&quot;[ad]&quot;]\').value=h[0];r.querySelector(\'[name$=&quot;[url]&quot;]\').value=h[1];r.querySelector(\'[name$=&quot;[model]&quot;]\').value=h[2];}"><option value="">Hazır…</option>' . implode('', array_map(function ($h) { return '<option value="' . esc_attr(wp_json_encode($h)) . '">' . esc_html($h[0]) . '</option>'; }, self::HAZIR)) . '</select><br>' : '') . '<input name="s[' . $j . '][ad]" value="' . esc_attr($s['ad']) . '" style="width:150px"></td><td><input name="s[' . $j . '][url]" value="' . esc_attr($s['url']) . '" style="width:260px"></td><td><input name="s[' . $j . '][model]" value="' . esc_attr($s['model']) . '" style="width:200px"></td><td><input type="password" name="s[' . $j . '][anahtar]" autocomplete="off" placeholder="' . ($s['anahtar'] ? 'Kayıtlı' : 'Anahtar') . '" style="width:150px"></td><td>' . $dur . '</td><td>' . ($s['url'] ? '<label><input type="checkbox" name="s[' . $j . '][sil]" value="1"> Sil</label>' : '') . '</td></tr>'; }
+        echo '</tbody></table><p class="description">Anahtar alma sayfaları: ' . implode(' · ', array_map(function ($h) { return '<a href="' . esc_url($h[3]) . '" target="_blank">' . esc_html($h[0]) . '</a>'; }, self::HAZIR)) . '</p></td></tr>';
+        echo '<tr><th>Misafirler</th><td><label><input type="checkbox" name="misafir_soru" value="1"' . checked($a['misafir_soru'], 1, false) . '> Üye olmadan soru sorulabilsin</label><br><label><input type="checkbox" name="misafir_cevap" value="1"' . checked($a['misafir_cevap'], 1, false) . '> Üye olmadan cevap yazılabilsin</label><p class="description">Misafir gönderileri her zaman onayınıza düşer. Bot koruması: gizli tuzak alan, form süresi, tarayıcıda çözülen iş kanıtı (proof-of-work), tek kullanımlık imzalı jeton, IP başına saatlik ve günlük sınır, bağlantı ve e-posta yasağı.</p></td></tr>';
+        echo '<tr><th>Cloudflare Turnstile (isteğe bağlı)</th><td><input name="ts_site" class="regular-text" placeholder="Site key" value="' . esc_attr($a['ts_site']) . '"> <input type="password" name="ts_gizli" class="regular-text" placeholder="' . ($a['ts_gizli'] ? 'Secret key kayıtlı' : 'Secret key') . '" autocomplete="off">' . ($a['ts_site'] ? ' <label><input type="checkbox" name="ts_sil" value="1"> Kaldır</label>' : '') . '<p class="description">Ücretsiz, görünmez bot doğrulaması. Girerseniz misafir formlarına eklenir ve sunucuda doğrulanır. <a href="https://dash.cloudflare.com/?to=/:account/turnstile" target="_blank">Anahtar al ↗</a></p></td></tr></table>';
+        echo '<p><button class="button button-primary" name="osc_sc_yz" value="ayar">Kaydet</button> <button class="button" name="osc_sc_yz" value="test">Bağlantıyı test et</button> <button class="button" name="osc_sc_yz" value="simdi">Bir soruyu şimdi cevapla</button> <button class="button" name="osc_sc_yz" value="sifirla">Reddedilenleri yeniden dene</button></p></form>';
+        $son = get_comments(array('type' => 'osc_cevap', 'meta_key' => '_sc_yz', 'number' => 15, 'status' => 'approve'));
+        echo '<h2>Son yapay zekâ cevapları</h2>' . ($son ? '<table class="widefat striped" style="max-width:1100px"><tbody>' . implode('', array_map(function ($c) { return '<tr><td style="width:30%"><a href="' . esc_url(OSC_Forum::url((int) $c->comment_post_ID) . '#c' . $c->comment_ID) . '" target="_blank">' . esc_html(get_the_title($c->comment_post_ID)) . '</a><br><small>' . esc_html(get_comment_meta($c->comment_ID, '_sc_yz', true)) . '</small></td><td>' . esc_html(wp_trim_words($c->comment_content, 40)) . '</td><td style="width:90px"><a href="' . esc_url(admin_url('comment.php?action=editcomment&c=' . $c->comment_ID)) . '">Düzenle</a></td></tr>'; }, $son)) . '</tbody></table>' : '<p>Henüz yok.</p>') . '</div>';
+    }
+    /* ---------------- misafir güvenliği ---------------- */
+    public static function pow_zorluk() { return 4; }  // onaltılık sıfır sayısı (16 bit)
+    public static function jeton() { $t = time(); $r = wp_generate_password(12, false); return $t . '.' . $r . '.' . substr(hash_hmac('sha256', $t . '.' . $r, wp_salt('nonce') . 'osc_pow'), 0, 20); }
+    /** misafir gönderisi: tuzak alan, süre, iş kanıtı, tek kullanımlık jeton, (varsa) Turnstile */
+    public static function denetle_misafir() {
+        if (!empty($_POST['web'])) return 'Gönderilemedi.';
+        $c = (string) ($_POST['pc'] ?? ''); $n = (string) ($_POST['pn'] ?? ''); $p = explode('.', $c);
+        if (count($p) !== 3 || !hash_equals(substr(hash_hmac('sha256', $p[0] . '.' . $p[1], wp_salt('nonce') . 'osc_pow'), 0, 20), $p[2])) return 'Güvenlik doğrulaması tamamlanmadı. Sayfayı yenileyip tekrar deneyin.';
+        $yas = time() - (int) $p[0]; if ($yas < 8) return 'Biraz yavaş: lütfen yazdıklarınızı kontrol edip tekrar gönderin.'; if ($yas > 3 * HOUR_IN_SECONDS) return 'Sayfa çok uzun süre açık kaldı. Yenileyip tekrar deneyin.';
+        if (!preg_match('/^\d{1,9}$/', $n) || strpos(hash('sha256', $c . ':' . $n), str_repeat('0', self::pow_zorluk())) !== 0) return 'Güvenlik doğrulaması geçersiz.';
+        if (get_transient('osc_pow_' . md5($c))) return 'Bu form zaten gönderildi. Sayfayı yenileyin.';
+        $a = self::ayar();
+        if ($a['ts_site'] && $a['ts_gizli']) {
+            $r = wp_remote_post('https://challenges.cloudflare.com/turnstile/v0/siteverify', array('timeout' => 10, 'body' => array('secret' => $a['ts_gizli'], 'response' => (string) ($_POST['cf-turnstile-response'] ?? ''), 'remoteip' => OSC_Tk::ip())));
+            $j = is_wp_error($r) ? null : json_decode(wp_remote_retrieve_body($r), true);
+            if (!$j || empty($j['success'])) return 'Bot doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.';
+        }
+        return '';
+    }
+    /** jetonu tek kullanımlık yap (kayıttan hemen önce) */
+    public static function harca() { set_transient('osc_pow_' . md5((string) ($_POST['pc'] ?? '')), 1, 4 * HOUR_IN_SECONDS); }
+    public static function form_alanlari() {
+        $a = self::ayar(); return '<input type="hidden" name="pc" value=""><input type="hidden" name="pn" value="">' . ($a['ts_site'] ? '<div class="cf-turnstile" data-sitekey="' . esc_attr($a['ts_site']) . '" data-language="tr" style="margin:6px 0"></div>' : '');
+    }
+    public static function betik() {
+        $a = self::ayar(); $js = <<<'JS'
+__SHA__
+(function(){var A=__AJAX__,Z=__Z__;var F=document.querySelectorAll('form[data-pow]');if(!F.length)return;
+fetch(A+'?action=osc_sc_pow',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(j){if(!j.success)return;var c=j.data,n=0,p=new Array(Z+1).join('0');
+F.forEach(function(f){f.querySelector('[name=pc]').value=c;});
+(function d(){var t=Date.now();while(Date.now()-t<40){if(S(c+':'+n).indexOf(p)===0){F.forEach(function(f){f.querySelector('[name=pn]').value=n;var b=f.querySelector('button[type=submit]');if(b){b.disabled=false;b.textContent=b.dataset.m||b.textContent;}});return}n++}setTimeout(d,0)})();});
+F.forEach(function(f){var b=f.querySelector('button[type=submit]');if(b){b.dataset.m=b.textContent;b.disabled=true;b.textContent='Güvenlik kontrolü hazırlanıyor…';}});})();
+JS;
+        $js = str_replace(array('__SHA__', '__AJAX__', '__Z__'), array(self::SHA, wp_json_encode(admin_url('admin-ajax.php')), (string) self::pow_zorluk()), $js);
+        return ($a['ts_site'] ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' : '') . '<script>' . $js . '</script>';
+    }
+    const SHA = <<<'JS'
+function S(a){function r(v,n){return(v>>>n)|(v<<(32-n))}var P=Math.pow,M=P(2,32),i,j,o='',w=[],L=a.length*8,h=S.h=S.h||[],k=S.k=S.k||[],c=k.length,x={};for(var q=2;c<64;q++){if(!x[q]){for(i=0;i<313;i+=q)x[i]=q;h[c]=(P(q,.5)*M)|0;k[c++]=(P(q,1/3)*M)|0}}a+='\x80';while(a.length%64-56)a+='\x00';for(i=0;i<a.length;i++){j=a.charCodeAt(i);if(j>>8)return;w[i>>2]|=j<<((3-i)%4)*8}w[w.length]=((L/M)|0);w[w.length]=L;for(j=0;j<w.length;){var W=w.slice(j,j+=16),O=h;h=h.slice(0,8);for(i=0;i<64;i++){var a5=W[i-15],a2=W[i-2],A=h[0],E=h[4],t1=h[7]+(r(E,6)^r(E,11)^r(E,25))+((E&h[5])^((~E)&h[6]))+k[i]+(W[i]=(i<16)?W[i]:(W[i-16]+(r(a5,7)^r(a5,18)^(a5>>>3))+W[i-7]+(r(a2,17)^r(a2,19)^(a2>>>10)))|0),t2=(r(A,2)^r(A,13)^r(A,22))+((A&h[1])^(A&h[2])^(h[1]&h[2]));h=[(t1+t2)|0].concat(h);h[4]=(h[4]+t1)|0}for(i=0;i<8;i++)h[i]=(h[i]+O[i])|0}for(i=0;i<8;i++)for(j=3;j+1;j--){var b=(h[i]>>(j*8))&255;o+=(b<16?0:'')+b.toString(16)}return o}
+JS;
+}
+OSC_Sc_YZ::kur();
 }

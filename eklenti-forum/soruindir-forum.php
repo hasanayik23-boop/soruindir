@@ -19,7 +19,12 @@ class SXF {
 
     private function __construct() {
         add_action('init', array($this, 'kur'), 5);
-        add_action('template_redirect', array($this, 'yonlendir'), 4);
+        add_action('template_redirect', array($this, 'yonlendir'), 1);
+        // forum adresleri WordPress için “bulunamadı” sayılmasın; benzer yazıya otomatik yönlendirme (ör. /forum/ilkokul/ → …ilkokul… yazısı) yapılmasın
+        add_filter('pre_handle_404', function ($d) { return SXF::o()->forum_mu() ? true : $d; }, 1);
+        add_filter('redirect_canonical', function ($u) { return SXF::o()->forum_mu() ? false : $u; }, 1);
+        add_filter('do_redirect_guess_404_permalink', function ($d) { return SXF::o()->forum_mu() ? false : $d; }, 1);
+        add_action('wp', function () { if (SXF::o()->forum_mu()) { remove_action('template_redirect', 'wp_old_slug_redirect'); remove_action('template_redirect', 'redirect_canonical'); } }, 0);
         add_action('admin_menu', array($this, 'menu'));
         add_action('admin_init', array($this, 'admin_islem'));
         add_action('init', function () { if (function_exists('wp_register_sitemap_provider') && class_exists('WP_Sitemaps_Provider')) wp_register_sitemap_provider('sxforum', new SXF_Harita()); }, 20);
@@ -351,6 +356,7 @@ class SXF {
      * Yönlendirme
      * ========================================================= */
     private function yol() { $p = isset($_SERVER['REQUEST_URI']) ? (string) strtok(wp_unslash($_SERVER['REQUEST_URI']), '?') : ''; $b = trim((string) wp_parse_url(home_url('/'), PHP_URL_PATH), '/'); $p = trim($p, '/'); if ($b !== '' && strpos($p, $b . '/') === 0) $p = substr($p, strlen($b) + 1); return rawurldecode($p); }
+    public function forum_mu() { $y = $this->yol(); return $y === self::YOL || strpos($y, self::YOL . '/') === 0; }
     public function yonlendir() {
         $y = $this->yol(); if ($y !== self::YOL && strpos($y, self::YOL . '/') !== 0) return;
         $r = trim(substr($y, strlen(self::YOL)), '/'); $p = $r === '' ? array() : explode('/', $r);
