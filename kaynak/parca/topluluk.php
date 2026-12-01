@@ -337,8 +337,7 @@ class OSC_Forum {
     }
     /** sorunun yazar satırı: haftanın sorusu / çok aranan / misafir / üye */
     private static function soru_yazar($p) {
-        if (get_post_meta($p->ID, '_sc_oto', true)) return '<em class="hs">📌 Haftanın sorusu</em>';
-        if (get_post_meta($p->ID, '_sc_aranan', true)) return '<em class="hs">🔎 Çok aranan</em>';
+        if (get_post_meta($p->ID, '_sc_oto', true) || get_post_meta($p->ID, '_sc_aranan', true)) return '';
         $mi = get_post_meta($p->ID, '_sc_misafir', true); if ($mi) return '<b style="color:#46607A">' . esc_html($mi) . '</b><em>Misafir</em>';
         return self::yazar((int) $p->post_author);
     }
@@ -416,7 +415,7 @@ class OSC_Forum {
         $q = get_post($c->comment_post_ID); $uid = get_current_user_id();
         if ((int) $q->post_author !== $uid && !current_user_can('edit_others_posts')) wp_send_json_error('Yalnızca soruyu soran seçebilir.');
         $eski = (int) get_post_meta($q->ID, '_sc_kabul', true); if ($eski === (int) $c->comment_ID) wp_send_json_success();
-        update_post_meta($q->ID, '_sc_kabul', (int) $c->comment_ID);
+        update_post_meta($q->ID, '_sc_kabul', (int) $c->comment_ID); delete_post_meta($q->ID, '_sc_kabul_oto');
         if (!$eski && (int) $c->user_id && (int) $c->user_id !== (int) $q->post_author) { OSC_Oyun::ekle((int) $c->user_id, 30, 'Cevabın çözüm seçildi'); update_user_meta($c->user_id, 'osc_n_kabul', (int) get_user_meta($c->user_id, 'osc_n_kabul', true) + 1); OSC_Oyun::rozet_kontrol((int) $c->user_id); }
         wp_send_json_success();
     }
@@ -506,7 +505,7 @@ class OSC_Forum {
         $h .= '<h2 style="margin:26px 0 4px !important;font-size:19px">' . count($cv) . ' cevap</h2>';
         foreach ($cv as $c) {
             $k = (int) $c->comment_ID === $kb;
-            $h .= '<div class="sc-c' . ($k ? ' kabul' : '') . '" id="c' . (int) $c->comment_ID . '">' . ($k ? '<span class="rozet">✓ Çözüm olarak seçildi</span>' : '') . '<span class="sc-et" style="margin:0">' . self::cevap_yazar($c) . '<span>· ' . esc_html(human_time_diff(strtotime($c->comment_date_gmt . ' UTC')) . ' önce') . '</span></span><div class="sc-metin">' . esc_html($c->comment_content) . '</div><div class="sc-eylem">' . $oyb('c', (int) $c->comment_ID, 'get_comment_meta') . ($sahip && !$k && (int) $c->user_id !== (int) $p->post_author ? '<button type="button" data-sce="kabul" data-id="' . (int) $c->comment_ID . '">✓ Çözüm olarak seç</button>' : '') . ($uid ? '<button type="button" data-sce="sikayet" data-tip="c" data-id="' . (int) $c->comment_ID . '">⚑ Bildir</button>' : '') . '</div></div>';
+            $h .= '<div class="sc-c' . ($k ? ' kabul' : '') . '" id="c' . (int) $c->comment_ID . '">' . ($k ? '<span class="rozet">✓ ' . (get_post_meta($id, '_sc_kabul_oto', true) ? 'En faydalı cevap' : 'Çözüm olarak seçildi') . '</span>' : '') . '<span class="sc-et" style="margin:0">' . self::cevap_yazar($c) . '<span>· ' . esc_html(human_time_diff(strtotime($c->comment_date_gmt . ' UTC')) . ' önce') . '</span></span><div class="sc-metin">' . esc_html($c->comment_content) . '</div><div class="sc-eylem">' . $oyb('c', (int) $c->comment_ID, 'get_comment_meta') . ($sahip && !$k && ((int) $c->user_id !== (int) $p->post_author || current_user_can('edit_others_posts')) ? '<button type="button" data-sce="kabul" data-id="' . (int) $c->comment_ID . '">✓ Çözüm olarak seç</button>' : '') . ($uid ? '<button type="button" data-sce="sikayet" data-tip="c" data-id="' . (int) $c->comment_ID . '">⚑ Bildir</button>' : '') . '</div></div>';
         }
         if (!$cv) $h .= '<div class="sc-bos" style="margin-top:10px">Henüz cevap yok. İlk cevabı sen yaz!</div>';
         $h .= '<div class="sc-kart"><h2 style="margin:0 0 10px !important;font-size:18px">Cevabın</h2>';
@@ -760,7 +759,7 @@ class OSC_Sc_Oto {
         foreach (self::GUN as $n => $g) echo '<option value="' . $n . '"' . selected($a['hafta'], $n, false) . '>' . $n . ' soru (' . $g . ')</option>';
         echo '</select></td></tr><tr><th>Site ekibi hesabı</th><td><select name="uye"><option value="0">— Seçin —</option>';
         foreach (self::hesaplar() as $u) echo '<option value="' . (int) $u->ID . '"' . selected($a['uye'], $u->ID, false) . '>' . esc_html($u->display_name . ' (' . $u->user_login . ')') . '</option>';
-        echo '</select><p class="description">Otomatik sorular yazar adı yerine <b>📌 Haftanın sorusu</b> etiketiyle görünür. Ekip cevapları ve çok arananlardan açılan sorular bu hesapla kaydedilir; görünen adı “Soruindir Ekibi” olan bir yönetici ya da editör hesabı önerilir.</p></td></tr><tr><th>Ekip cevabı</th><td><label><input type="checkbox" name="cevap" value="1"' . checked(!empty($a['cevap']), true, false) . '> Hazır sorularda sorunun altına site ekibinin kısa bir ilk cevabını da ekle</label><p class="description">Ziyaretçiler boş bir sayfa yerine başlangıç cevabını görür, kendi cevaplarını üstüne ekler.</p></td></tr></table><p><button class="button button-primary" name="osc_sc_oto" value="ayar">Kaydet</button> <button class="button" name="osc_sc_oto" value="simdi">Bir soruyu şimdi ekle</button> <button class="button" name="osc_sc_oto" value="alti">Başlangıç için 6 soru ekle</button></p></form>';
+        echo '</select><p class="description">Otomatik sorularda soran kişi gösterilmez. Ekip cevapları ve çok arananlardan açılan sorular bu hesapla kaydedilir; görünen adı “Soruindir Ekibi” olan bir yönetici ya da editör hesabı önerilir.</p></td></tr><tr><th>Ekip cevabı</th><td><label><input type="checkbox" name="cevap" value="1"' . checked(!empty($a['cevap']), true, false) . '> Hazır sorularda sorunun altına site ekibinin kısa bir ilk cevabını da ekle</label><p class="description">Ziyaretçiler boş bir sayfa yerine başlangıç cevabını görür, kendi cevaplarını üstüne ekler.</p></td></tr></table><p><button class="button button-primary" name="osc_sc_oto" value="ayar">Kaydet</button> <button class="button" name="osc_sc_oto" value="simdi">Bir soruyu şimdi ekle</button> <button class="button" name="osc_sc_oto" value="alti">Başlangıç için 6 soru ekle</button></p></form>';
         echo '<h2>Sıradaki sorular (' . count($q) . ')</h2><table class="widefat striped" style="max-width:900px"><thead><tr><th style="width:36px">#</th><th>Soru</th><th>Ders / sınıf</th><th></th></tr></thead><tbody>';
         foreach (array_slice($q, 0, 80) as $n => $x) echo '<tr><td>' . ($n + 1) . '</td><td>' . esc_html($x[2]) . (!empty($x[4]) ? ' <span style="color:#2271b1">(sizin eklediğiniz)</span>' : '') . '</td><td>' . esc_html($x[0] . ($x[1] ? ' · ' . (int) $x[1] . '. sınıf' : '')) . '</td><td><form method="post" style="display:inline">' . wp_nonce_field('osc_sc_oto', '_wpnonce', true, false) . '<input type="hidden" name="n" value="' . $n . '"><button class="button button-small" name="osc_sc_oto" value="cikar">Sıradan çıkar</button></form></td></tr>';
         if (!$q) echo '<tr><td colspan="4">Sırada soru yok. Aşağıdan ekleyin.</td></tr>';
@@ -867,20 +866,23 @@ if (class_exists('OSC_Forum')) OSC_Sc_Oto::kur();
 if (!class_exists('OSC_Sc_YZ')) {
 class OSC_Sc_YZ {
     const HAZIR = array(
-        'groq' => array('Groq', 'https://api.groq.com/openai/v1/chat/completions', 'llama-3.3-70b-versatile', 'https://console.groq.com/keys'),
-        'openrouter' => array('OpenRouter (ücretsiz modeller)', 'https://openrouter.ai/api/v1/chat/completions', 'meta-llama/llama-3.3-70b-instruct:free', 'https://openrouter.ai/keys'),
-        'cerebras' => array('Cerebras', 'https://api.cerebras.ai/v1/chat/completions', 'llama-3.3-70b', 'https://cloud.cerebras.ai'),
-        'mistral' => array('Mistral (ücretsiz deneme planı)', 'https://api.mistral.ai/v1/chat/completions', 'mistral-small-latest', 'https://console.mistral.ai/api-keys'),
+        'github' => array('ChatGPT (GitHub Models, ücretsiz)', 'https://models.github.ai/inference/chat/completions', 'openai/gpt-4.1-mini', 'https://github.com/settings/personal-access-tokens/new'),
+        'groq' => array('Groq (ücretsiz plan)', 'https://api.groq.com/openai/v1/chat/completions', 'otomatik', 'https://console.groq.com/keys'),
+        'openrouter' => array('OpenRouter (yalnızca ücretsiz modeller)', 'https://openrouter.ai/api/v1/chat/completions', 'openrouter/free', 'https://openrouter.ai/keys'),
+        'cerebras' => array('Cerebras (ücretsiz plan)', 'https://api.cerebras.ai/v1/chat/completions', 'otomatik', 'https://cloud.cerebras.ai'),
+        'mistral' => array('Mistral (Experiment planı)', 'https://api.mistral.ai/v1/chat/completions', 'mistral-small-latest', 'https://console.mistral.ai/api-keys'),
     );
     public static function kur() {
         add_action('admin_menu', function () { add_submenu_page('edit.php?post_type=osc_soru', 'Yapay zekâ cevapları', 'Yapay zekâ cevapları', 'manage_options', 'osc-sc-yz', array('OSC_Sc_YZ', 'sayfa')); }, 31);
         add_action('admin_init', array(__CLASS__, 'islem'));
         add_action('osc_sc_yz_calis', array(__CLASS__, 'calis'));
+        add_action('osc_sc_yz_calis', array(__CLASS__, 'cozum_sec'), 5);
         add_action('init', function () { if (!wp_next_scheduled('osc_sc_yz_calis')) wp_schedule_event(time() + 300, 'hourly', 'osc_sc_yz_calis'); }, 40);
         // yeni yayımlanan soru: bekleme süresi sonunda bir kez dene
         add_action('transition_post_status', function ($y, $e, $p) { if ($p->post_type === 'osc_soru' && $y === 'publish' && $e !== 'publish' && OSC_Sc_YZ::ayar()['acik']) wp_schedule_single_event(time() + 60 * max(1, (int) OSC_Sc_YZ::ayar()['bekle']) + 30, 'osc_sc_yz_calis'); }, 20, 3);
     }
-    public static function ayar() { return wp_parse_args((array) get_option('osc_sc_yz', array()), array('acik' => 0, 'gunluk' => 40, 'bekle' => 10, 'denetim' => 1, 'ekip_atla' => 1, 'saglayici' => array(), 'ts_site' => '', 'ts_gizli' => '', 'misafir_cevap' => 1, 'misafir_soru' => 1)); }
+    public static function ayar() { $a = self::ayar_ham(); foreach ((array) $a['saglayici'] as $i => $s) { if (in_array($s['model'] ?? '', array('llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'llama-3.3-70b'), true)) $a['saglayici'][$i]['model'] = 'otomatik'; if (strpos($s['url'] ?? '', 'openrouter.ai') !== false && substr($s['model'] ?? '', -5) === ':free') $a['saglayici'][$i]['model'] = 'openrouter/free'; } return $a; }
+    private static function ayar_ham() { return wp_parse_args((array) get_option('osc_sc_yz', array()), array('acik' => 0, 'gunluk' => 40, 'bekle' => 10, 'denetim' => 1, 'ekip_atla' => 1, 'saglayici' => array(), 'ts_site' => '', 'ts_gizli' => '', 'misafir_cevap' => 1, 'misafir_soru' => 1)); }
     /** kullanılabilir sağlayıcılar: [anahtar, ad, tür] (ücretsiz Gemini önce) */
     public static function liste($hepsi = false) {
         $a = self::ayar(); $l = array();
@@ -900,17 +902,48 @@ class OSC_Sc_YZ {
         if (preg_match('/per\s*day|daily|PerDay|günlük/i', $govde)) { $t = new DateTime('tomorrow 00:10', new DateTimeZone('UTC')); return $t->getTimestamp() - time(); }
         return HOUR_IN_SECONDS;
     }
+    /** “otomatik” ya da artık kullanılamayan model: sağlayıcının güncel listesinden ücretsiz/uygun bir model seç */
+    private static function model_bul($c, $haric = '') {
+        $u = strtolower($c['url']);
+        if (strpos($u, 'openrouter.ai') !== false) {
+            if ($haric !== 'openrouter/free' && !get_transient('osc_sc_yz_or_yok')) return 'openrouter/free';
+            set_transient('osc_sc_yz_or_yok', 1, DAY_IN_SECONDS);
+            $r = wp_remote_get('https://openrouter.ai/api/v1/models', array('timeout' => 20)); $j = is_wp_error($r) ? null : json_decode(wp_remote_retrieve_body($r), true); $ids = array();
+            foreach ((array) (isset($j['data']) ? $j['data'] : array()) as $x) { $i = (string) ($x['id'] ?? ''); if ($i === '' || $i === $haric || substr($i, -5) !== ':free' || preg_match('/coder|code|guard|safety|vl|omni|lfm|lightning|stealth/i', $i)) continue; $ids[] = $i; }
+            foreach (array('gemma-4-31b', 'nemotron-3-ultra', 'gpt-oss-120b', 'qwen3', 'gemma', 'llama') as $t) foreach ($ids as $i) if (stripos($i, $t) !== false) return $i;
+            return $ids ? $ids[0] : '';
+        }
+        if (strpos($u, 'models.github.ai') !== false) { foreach (array('openai/gpt-4.1-mini', 'openai/gpt-4o-mini', 'openai/gpt-4.1-nano') as $m) if ($m !== $haric) return $m; return ''; }
+        $r = wp_remote_get(preg_replace('#/chat/completions/?$#', '/models', $c['url']), array('timeout' => 20, 'headers' => array('Authorization' => 'Bearer ' . $c['anahtar'])));
+        $j = is_wp_error($r) ? null : json_decode(wp_remote_retrieve_body($r), true); $ids = array();
+        foreach ((array) (isset($j['data']) ? $j['data'] : array()) as $x) if (!empty($x['id']) && (!isset($x['active']) || $x['active'])) $ids[] = (string) $x['id'];
+        $ids = array_values(array_filter($ids, function ($i) use ($haric) { return $i !== $haric && !preg_match('/whisper|tts|guard|embed|audio|vision|image|ocr|moderation|playai|orpheus|safeguard|compound|coder|codestral|devstral/i', $i); }));
+        if (!$ids) return '';
+        foreach (array('gpt-oss-120b', 'mistral-medium', 'mistral-small', 'llama-4-maverick', 'qwen-3-235b', 'qwen3', 'llama-3.3-70b', 'gpt-oss-20b', 'gemma', 'llama') as $t) foreach ($ids as $i) if (stripos($i, $t) !== false) return $i;
+        return $ids[0];
+    }
+    private static function model_kaydet($k, $m) { $a = self::ayar(); $i = (int) substr($k, 1); if (isset($a['saglayici'][$i])) { $a['saglayici'][$i]['model'] = $m; update_option('osc_sc_yz', $a, false); } }
     /** tek sağlayıcıya istem gönder: metin ya da WP_Error */
-    private static function sor($s, $istem, $max = 900) {
+    private static function sor($s, $istem, $max = 900, $tekrar = true) {
         if ($s[2] === 'gemini') { $t = OSC_YZ_API::tek('gemini_ucretsiz', $istem, $max, 40); if (is_wp_error($t) && preg_match('/quota|limit|429|exhaust/i', $t->get_error_message())) self::beklet('gemini', HOUR_IN_SECONDS, $t->get_error_message()); return $t; }
         $c = $s[3];
-        $r = wp_remote_post($c['url'], array('timeout' => 45, 'headers' => array('Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $c['anahtar'], 'HTTP-Referer' => home_url('/'), 'X-Title' => get_bloginfo('name')), 'body' => wp_json_encode(array('model' => $c['model'], 'temperature' => 0.2, 'max_tokens' => $max, 'messages' => array(array('role' => 'user', 'content' => $istem))))));
+        if ($c['model'] === '' || strtolower($c['model']) === 'otomatik') { $m = self::model_bul($c); if (!$m) { self::beklet($s[0], 6 * HOUR_IN_SECONDS, 'Kullanılabilir model bulunamadı (anahtarı kontrol edin).'); return new WP_Error('yzmodel', 'Model bulunamadı'); } $c['model'] = $m; self::model_kaydet($s[0], $m); $s[3] = $c; }
+        $g = array('model' => $c['model'], 'temperature' => 0.2, 'max_tokens' => max(1500, $max * 2), 'messages' => array(array('role' => 'user', 'content' => $istem)));
+        if (stripos($c['model'], 'gpt-oss') !== false) $g['reasoning_effort'] = 'low';
+        $r = wp_remote_post($c['url'], array('timeout' => 60, 'headers' => array('Content-Type' => 'application/json', 'Authorization' => 'Bearer ' . $c['anahtar'], 'HTTP-Referer' => home_url('/'), 'X-Title' => get_bloginfo('name')), 'body' => wp_json_encode($g)));
         if (is_wp_error($r)) { self::beklet($s[0], 600, $r->get_error_message()); return $r; }
         $kod = (int) wp_remote_retrieve_response_code($r); $govde = wp_remote_retrieve_body($r); $j = json_decode($govde, true);
-        if ($kod === 200 && isset($j['choices'][0]['message']['content'])) { delete_option('osc_sc_yz_hata_' . $s[0]); return (string) $j['choices'][0]['message']['content']; }
-        $m = isset($j['error']['message']) ? $j['error']['message'] : 'HTTP ' . $kod;
-        if ($kod === 429 || preg_match('/quota|rate.?limit|credit/i', $m)) self::beklet($s[0], self::sure($r, $govde), $m);
-        elseif ($kod === 401 || $kod === 403) self::beklet($s[0], 12 * HOUR_IN_SECONDS, 'Anahtar geçersiz: ' . $m);
+        if ($kod === 200 && isset($j['choices'][0]['message']['content']) && trim((string) $j['choices'][0]['message']['content']) !== '') { delete_option('osc_sc_yz_hata_' . $s[0]); return (string) $j['choices'][0]['message']['content']; }
+        if ($kod === 200) return new WP_Error('yzbos', 'Boş cevap döndü.');
+        $m = isset($j['error']['message']) ? $j['error']['message'] : (isset($j['message']) ? $j['message'] : 'HTTP ' . $kod);
+        // model kaldırılmış / ücretli olmuş: güncel listeden yenisini seç ve bir kez daha dene
+        if ($tekrar && in_array($kod, array(400, 402, 403, 404), true) && preg_match('/model|not\s*found|does not exist|unavailable|not available|free|access/i', $m)) {
+            $yeni = self::model_bul($c, $c['model']);
+            if ($yeni && $yeni !== $c['model']) { self::model_kaydet($s[0], $yeni); $s[3]['model'] = $yeni; return self::sor($s, $istem, $max, false); }
+        }
+        if ($kod === 429 || preg_match('/quota|rate.?limit/i', $m)) self::beklet($s[0], self::sure($r, $govde), $m);
+        elseif ($kod === 402) self::beklet($s[0], 24 * HOUR_IN_SECONDS, 'Ücretli plan gerekiyor (402). Mistral için konsoldan ücretsiz “Experiment” planını etkinleştirin: ' . $m);
+        elseif ($kod === 401 || $kod === 403) self::beklet($s[0], 12 * HOUR_IN_SECONDS, 'Anahtar geçersiz ya da izin yok: ' . $m);
         elseif ($kod === 404 || $kod === 400) self::beklet($s[0], 6 * HOUR_IN_SECONDS, 'Model ya da istek hatalı: ' . $m);
         else self::beklet($s[0], 900, $m);
         return new WP_Error('yz' . $kod, $m);
@@ -969,6 +1002,23 @@ class OSC_Sc_YZ {
         }
         delete_transient('osc_sc_yz_kilit'); return $n;
     }
+    /** 3 gün içinde çözüm seçilmeyen sorularda: en çok “Faydalı” oyu alan cevap; eşitse ya da hiç oy yoksa ilk cevap */
+    public static function cozum_sec() {
+        if (get_transient('osc_sc_cozum_kilit')) return 0; set_transient('osc_sc_cozum_kilit', 1, 10 * MINUTE_IN_SECONDS);
+        $q = new WP_Query(array('post_type' => 'osc_soru', 'post_status' => 'publish', 'posts_per_page' => 100, 'fields' => 'ids', 'no_found_rows' => true, 'orderby' => 'date', 'order' => 'ASC',
+            'date_query' => array(array('before' => gmdate('Y-m-d H:i:s', time() - 3 * DAY_IN_SECONDS), 'column' => 'post_date_gmt')),
+            'meta_query' => array('relation' => 'AND', array('key' => '_sc_cevap', 'value' => 0, 'compare' => '>', 'type' => 'NUMERIC'), array('relation' => 'OR', array('key' => '_sc_kabul', 'compare' => 'NOT EXISTS'), array('key' => '_sc_kabul', 'value' => 0)))));
+        $n = 0;
+        foreach ($q->posts as $id) {
+            $cv = get_comments(array('post_id' => $id, 'type' => 'osc_cevap', 'status' => 'approve', 'orderby' => 'comment_date_gmt', 'order' => 'ASC'));
+            if (!$cv) continue; $sec = $cv[0]; $en = (int) get_comment_meta($sec->comment_ID, '_sc_oy', true);
+            foreach ($cv as $c) { $o = (int) get_comment_meta($c->comment_ID, '_sc_oy', true); if ($o > $en) { $en = $o; $sec = $c; } }
+            update_post_meta($id, '_sc_kabul', (int) $sec->comment_ID); update_post_meta($id, '_sc_kabul_oto', 1); $n++;
+            $p = get_post($id);
+            if ((int) $sec->user_id && (int) $sec->user_id !== (int) $p->post_author && class_exists('OSC_Oyun')) { OSC_Oyun::ekle((int) $sec->user_id, 30, 'Cevabın çözüm seçildi'); update_user_meta($sec->user_id, 'osc_n_kabul', (int) get_user_meta($sec->user_id, 'osc_n_kabul', true) + 1); OSC_Oyun::rozet_kontrol((int) $sec->user_id); }
+        }
+        delete_transient('osc_sc_cozum_kilit'); return $n;
+    }
     /* ---------------- yönetim ---------------- */
     public static function islem() {
         if (empty($_POST['osc_sc_yz']) || !current_user_can('manage_options')) return; check_admin_referer('osc_sc_yz'); $i = sanitize_key($_POST['osc_sc_yz']); $a = self::ayar(); $git = array('post_type' => 'osc_soru', 'page' => 'osc-sc-yz');
@@ -982,13 +1032,14 @@ class OSC_Sc_YZ {
                 $o = array('ad' => sanitize_text_field($s['ad'] ?? ''), 'url' => esc_url_raw(trim($s['url'] ?? '')), 'model' => sanitize_text_field($s['model'] ?? ''), 'acik' => empty($s['acik']) ? 0 : 1, 'anahtar' => trim((string) ($s['anahtar'] ?? '')) !== '' ? sanitize_text_field($s['anahtar']) : (isset($eski['anahtar']) ? $eski['anahtar'] : ''));
                 if (!empty($s['sil']) || ($o['url'] === '' && $o['anahtar'] === '')) continue; $yeni[] = $o; }
             $a['saglayici'] = array_slice($yeni, 0, 8);
+            for ($x = 0; $x < 9; $x++) { delete_option('osc_sc_yz_bekle_s' . $x); delete_option('osc_sc_yz_hata_s' . $x); } delete_transient('osc_sc_yz_or_yok');
             if (isset($_POST['gemini']) && trim((string) $_POST['gemini']) !== '') update_option('osc_gemini_ucretsiz_key', sanitize_text_field(wp_unslash($_POST['gemini'])));
             update_option('osc_sc_yz', $a, false); $git['ok'] = 1;
         }
         if ($i === 'simdi') { delete_transient('osc_sc_yz_kilit'); $q = new WP_Query(array('post_type' => 'osc_soru', 'post_status' => 'publish', 'posts_per_page' => 1, 'no_found_rows' => true, 'meta_query' => array(array('key' => '_sc_yz_durum', 'compare' => 'NOT EXISTS'))));
             if (!self::liste()) $git['hata'] = rawurlencode('Kullanılabilir sağlayıcı yok (anahtar girilmedi ya da hepsinin kotası dolu).'); elseif (!$q->posts) $git['hata'] = rawurlencode('Cevaplanacak soru yok.');
             else { list($d, $acik) = self::cevapla($q->posts[0]); if ($d !== 'kota') { update_post_meta($q->posts[0]->ID, '_sc_yz_durum', $d); update_post_meta($q->posts[0]->ID, '_sc_yz_not', $acik); } $git[$d === 'ok' ? 'cevap' : 'hata'] = $d === 'ok' ? $q->posts[0]->ID : rawurlencode($acik); } }
-        if ($i === 'test') { $o = array(); foreach (self::liste(true) as $s) { delete_option('osc_sc_yz_bekle_' . $s[0]); $t = self::sor($s, 'Yalnızca şu JSON’u döndür: {"tamam": true}', 30); $o[] = $s[1] . ': ' . (is_wp_error($t) ? '✗ ' . mb_substr($t->get_error_message(), 0, 120) : '✓ çalışıyor'); } set_transient('osc_sc_yz_test', $o, 600); $git['test'] = 1; }
+        if ($i === 'test') { $o = array(); foreach (self::liste(true) as $s) { delete_option('osc_sc_yz_bekle_' . $s[0]); $t = self::sor($s, 'Yalnızca şu JSON’u döndür: {"tamam": true}', 30); $m2 = isset($s[3]) ? (string) (self::ayar()['saglayici'][(int) substr($s[0], 1)]['model'] ?? '') : ''; $o[] = $s[1] . ($m2 ? ' (' . $m2 . ')' : '') . ': ' . (is_wp_error($t) ? '✗ ' . mb_substr($t->get_error_message(), 0, 160) : '✓ çalışıyor'); } set_transient('osc_sc_yz_test', $o, 600); $git['test'] = 1; }
         if ($i === 'sifirla') { global $wpdb; $wpdb->query("DELETE FROM {$wpdb->postmeta} WHERE meta_key='_sc_yz_durum' AND meta_value IN ('red','kota')"); $git['ok'] = 1; }
         wp_safe_redirect(add_query_arg($git, admin_url('edit.php'))); exit;
     }
@@ -1006,7 +1057,7 @@ class OSC_Sc_YZ {
         echo '<tr><th>Kalite</th><td><label><input type="checkbox" name="denetim" value="1"' . checked($a['denetim'], 1, false) . '> Her cevabı yayımlamadan önce ikinci bir denetimden geçir (önerilir; kotanın iki katı kullanılır)</label><br><label><input type="checkbox" name="ekip_atla" value="1"' . checked($a['ekip_atla'], 1, false) . '> Site ekibinin cevabı olan sorulara yapay zekâ cevabı ekleme</label></td></tr>';
         $gk = trim((string) get_option('osc_gemini_ucretsiz_key'));
         echo '<tr><th>① Ücretsiz Gemini</th><td><input type="password" name="gemini" class="regular-text" placeholder="' . ($gk ? 'Kayıtlı (değiştirmek için yeni anahtar yazın)' : 'AIza…') . '" autocomplete="off"> <a href="https://aistudio.google.com/app/apikey" target="_blank">Anahtar al ↗</a><p class="description">Faturalandırması kapalı bir Google AI Studio projesinin anahtarı; Yazılı Hazırla ayarlarındaki “ücretsiz Gemini anahtarı” ile aynıdır. Türkçede en iyi sonucu genellikle bu verir.</p></td></tr>';
-        echo '<tr><th>② Diğer ücretsiz sağlayıcılar</th><td><p class="description" style="margin-top:0">OpenAI uyumlu her sağlayıcı eklenebilir. “Hazır” listesinden seçince adres ve model dolar; anahtarı sağlayıcının sitesinden ücretsiz alın. Model adları zamanla değişebilir: “Bağlantıyı test et” ile kontrol edin.</p><table class="widefat" style="max-width:1100px"><thead><tr><th>Açık</th><th>Ad</th><th>Adres</th><th>Model</th><th>Anahtar</th><th>Durum</th><th></th></tr></thead><tbody>';
+        echo '<tr><th>② Diğer ücretsiz sağlayıcılar</th><td><p class="description" style="margin-top:0">OpenAI uyumlu her sağlayıcı eklenebilir. “Hazır” listesinden seçince adres ve model dolar; anahtarı sağlayıcının sitesinden ücretsiz alın. Model alanına <b>otomatik</b> yazarsanız sağlayıcının güncel ücretsiz modellerinden uygunu seçilir; bir model kaldırılır ya da ücretli olursa eklenti yenisine kendiliğinden geçer. <b>ChatGPT</b> için OpenAI’ın ücretsiz API’si yoktur; GitHub Models üzerinden ücretsiz (günlük sınırlı) kullanılır: GitHub › Settings › Developer settings › Fine-grained token oluşturup <i>Models: Read</i> iznini verin ve anahtar olarak yapıştırın.</p><table class="widefat" style="max-width:1100px"><thead><tr><th>Açık</th><th>Ad</th><th>Adres</th><th>Model</th><th>Anahtar</th><th>Durum</th><th></th></tr></thead><tbody>';
         $l = (array) $a['saglayici']; $l[] = array('ad' => '', 'url' => '', 'model' => '', 'anahtar' => '', 'acik' => 1);
         foreach ($l as $j => $s) { $k = 's' . $j; $bk = (int) get_option('osc_sc_yz_bekle_' . $k); $hata = (string) get_option('osc_sc_yz_hata_' . $k);
             $dur = !$s['url'] ? '' : ($bk > time() ? '⏸ ' . esc_html(wp_date('d.m H:i', $bk)) . '’e kadar bekliyor' : '✓ hazır') . ($hata ? '<br><small style="color:#b32d2e">' . esc_html($hata) . '</small>' : '');
