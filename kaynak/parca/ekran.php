@@ -17,7 +17,7 @@
                                 <div class="osc-ex-ana">
                                     <div class="osc-ex-qbas">
                                         <span class="osc-ex-no">Soru <b id="osc-curr-<?php echo $post_id; ?>">1</b> / <?php echo count($data); ?></span>
-                                        <button type="button" id="osc-flag-<?php echo $post_id; ?>" class="osc-ex-flag" onclick="OSCX[<?php echo $post_id; ?>].flag()"><span class="dashicons dashicons-flag"></span> Sonra döneceğim</button>
+                                        <button type="button" id="osc-flag-<?php echo $post_id; ?>" class="osc-ex-flag" onclick="OSCX[<?php echo $post_id; ?>].flag()"><span class="dashicons dashicons-flag"></span> Sonra döneceğim</button><?php echo class_exists('OSC_IG') ? OSC_IG::dugme("document.getElementById('osc-render-area-" . $post_id . "')", "document.getElementById('osc-curr-" . $post_id . "').innerText", get_the_title($post_id)) : ''; ?>
                                     </div>
                                     <div id="osc-render-area-<?php echo $post_id; ?>" class="osc-question-area"></div>
                                     <div class="osc-ex-nav">

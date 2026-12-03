@@ -1038,7 +1038,7 @@ if (!class_exists('OnlineSoruCozProV20')) {
                         <div class="osc-header-modern"><div class="osc-badges"><span class="osc-badge info">Liste Modu</span><span class="osc-badge warning"><?php echo count($data); ?> Soru</span></div></div>
                         <?php foreach($data as $i => $q): ?>
                             <div class="osc-list-item" id="osc-list-q-<?php echo $i; ?>">
-                                <div class="osc-q-num">SORU <?php echo $i+1; ?></div>
+                                <div class="osc-q-num">SORU <?php echo $i+1; ?><?php echo class_exists('OSC_IG') ? OSC_IG::dugme("this.closest('.osc-list-item')", (string) ($i + 1), get_the_title($post_id)) : ''; ?></div>
                                 <?php if(!empty($q['paragraph'])): ?><div class="osc-q-paragraph"><?php echo $q['paragraph']; ?></div><?php endif; ?>
                                 <div class="osc-q-root"><?php echo $q['root']; ?></div>
                                 <div class="osc-list-opts">

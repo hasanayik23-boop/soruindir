@@ -32,9 +32,9 @@ k=k+'\n'+open(d+'parca/havuz_arka.php',encoding='utf-8').read()
 k=k+'\n'+open(d+'parca/havuz_uret.php',encoding='utf-8').read()
 _mat=open(d+'parca/matarac.js',encoding='utf-8').read(); _mcss=open(d+'parca/mat.css',encoding='utf-8').read()
 k=k+'\n'+open(d+'parca/admin_test.php',encoding='utf-8').read().replace('/*__MATARAC__*/',_mat).replace('/*__MATCSS__*/',_mcss)
-for _f in ('sayfalar.php','topluluk.php'):
+for _f in ('sayfalar.php','topluluk.php','instagram.php'):
     import os
-    if os.path.exists(d+'parca/'+_f): k=k+'\n'+open(d+'parca/'+_f,encoding='utf-8').read()
+    if os.path.exists(d+'parca/'+_f): k=k+'\n'+open(d+'parca/'+_f,encoding='utf-8').read().replace('__IG_JS__',open(d+'parca/instagram.js',encoding='utf-8').read())
 y=open(d+'parca/yazili.php',encoding='utf-8').read()
 y=y.replace('/*__YAZILI_CSS__*/',open(d+'parca/yazili.css',encoding='utf-8').read()).replace('/*__YAZILI_JS__*/',open(d+'parca/docx.js',encoding='utf-8').read()+'\n'+open(d+'parca/yazili.js',encoding='utf-8').read())
 y=y.replace("'/*__DIGER_JSON__*/'", q(open('/home/claude/work/dersler/diger.json',encoding='utf-8').read()))
