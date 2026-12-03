@@ -12240,12 +12240,12 @@ class OSC_IG {
     var kx = MARJ - 34, ky = o.ustY + 104, kw = W - (MARJ - 34) * 2, kh = H - ky - o.altH;
     ctx.save(); ctx.shadowColor = 'rgba(19,48,79,.12)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 14; yuvarlak(ctx, kx, ky, kw, kh, 36); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore();
     // soru rozeti
-    var y = ky + 34; ctx.font = '800 26px ' + FONT; var sr = (o.no ? 'SORU ' + o.no : 'SORU') + (o.devam ? ' (devamı)' : ''), sw = ctx.measureText(sr).width + 36;
-    yuvarlak(ctx, MARJ, y, sw, 48, 24); ctx.fillStyle = MAVI; ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(sr, MARJ + 18, y + 34);
-    if (q.konu && !o.devam) { ctx.font = '600 25px ' + FONT; ctx.fillStyle = GRI; var kt = q.konu.length > 48 ? q.konu.slice(0, 47) + '…' : q.konu; ctx.fillText(kt, MARJ + sw + 18, y + 33); }
-    y += 48 + 30;
+    // soru numarası gösterilmez; yalnızca (varsa) konu ve devam bilgisi
+    var y = ky + 34, ust = o.devam ? 'devamı' : (q.konu || '');
+    if (ust) { ctx.font = '700 26px ' + FONT; if (ust.length > 60) ust = ust.slice(0, 59) + '…'; var sw = ctx.measureText(ust).width + 36; yuvarlak(ctx, MARJ, y, sw, 48, 24); ctx.fillStyle = '#EAF0FB'; ctx.fill(); ctx.fillStyle = MAVI; ctx.fillText(ust, MARJ + 18, y + 34); y += 48 + 30; }
+    else y += 10;
     // içerik dikey ortalama (az içerikte)
-    var topH = bl.reduce(function (a, b) { return a + b.h; }, 0), bos = (ky + kh - 40) - y - topH; if (bos > 0) y += Math.min(bos / 2, 140);
+    var topH = bl.reduce(function (a, b) { return a + b.h; }, 0), bos = (ky + kh - 40) - y - topH; if (bos > 0) y += bos / 2;
     bl.forEach(function (b) {
       if (b.tip === 'par') { yuvarlak(ctx, MARJ, y, W - MARJ * 2, b.h - 22, 22); ctx.fillStyle = '#F3F7FD'; ctx.fill(); ctx.fillStyle = MAVI; ctx.fillRect(MARJ, y + 16, 6, b.h - 54); satirCiz(ctx, b.l, MARJ + 30, y + 14, b.f, '#2A4058'); y += b.h; }
       else if (b.tip === 'kok') { satirCiz(ctx, b.l, MARJ, y, b.f, MUREK); y += b.h; }
@@ -12268,7 +12268,7 @@ class OSC_IG {
   function uret(q, o) {
     var H = o.hikaye ? 1920 : 1350, ustY = o.hikaye ? 150 : 46, altH = o.hikaye ? 300 : 150;
     var ctx = document.createElement('canvas').getContext('2d');
-    var kartIc = function () { return H - (ustY + 104) - altH - 34 - 78 - 40; };
+    var kartIc = function () { return H - (ustY + 104) - altH - 34 - (q.konu ? 78 : 10) - 40; };
     var alan = kartIc(), f, bl;
     for (f = o.hikaye ? 58 : 48; f >= 26; f -= 2) { bl = bloklar(ctx, q, f, alan); if (bl.reduce(function (a, b) { return a + b.h; }, 0) <= alan) break; }
     var ortak = { H: H, ustY: ustY, altH: altH, etiket: o.etiket, no: o.no, altYazi: q.sec.length ? 'Cevabın hangisi? Yorumlara yaz 👇' : 'Cevabını yorumlara yaz 👇', altYazi2: 'Binlerce soru ve test ücretsiz: soruindir.net' };
@@ -12291,7 +12291,7 @@ class OSC_IG {
     h.push('#eğitim', '#öğretmen', '#öğrenci'); return h.join(' ');
   }
   function aciklama(q, o) {
-    var s = (o.etiket ? o.etiket + ' · ' : '') + 'Soru ' + (o.no || '') + '\n\n';
+    var s = o.etiket ? o.etiket + '\n\n' : '';
     var p = duzMetin(q.par), k = duzMetin(q.kok);
     if (p) s += p + '\n\n'; if (k) s += k + '\n\n';
     q.sec.forEach(function (x) { s += x.h + ') ' + (duzMetin(x.p) || '(görsel)') + '\n'; });
@@ -12345,7 +12345,7 @@ class OSC_IG {
       ort.addEventListener('click', function (e) {
         if (e.target === ort || e.target.classList.contains('oscig-kapat')) { ort.remove(); return; }
         var t = e.target.closest('[data-t]'); if (t) { ort.querySelectorAll('[data-t]').forEach(function (b) { b.classList.toggle('ak', b === t); }); o.hikaye = t.dataset.t === '1'; ciz(); return; }
-        var b = e.target.closest('[data-i]'); if (!b) return; var is = b.dataset.i, ad = 'soruindir-soru-' + (o.no || 'x');
+        var b = e.target.closest('[data-i]'); if (!b) return; var is = b.dataset.i, ad = 'soruindir-' + Date.now().toString(36);
         if (is === 'kopya') { var ta = $('textarea'); (navigator.clipboard ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(function () { msj('Açıklama kopyalandı.'); }, function () { ta.select(); document.execCommand('copy'); msj('Açıklama kopyalandı.'); }); return; }
         if (is === 'indir') { gorseller.forEach(function (c, i) { blob(c, 'image/jpeg').then(function (bl) { var a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = ad + (gorseller.length > 1 ? '-' + (i + 1) : '') + '.jpg'; document.body.appendChild(a); a.click(); a.remove(); }); }); msj('İndirildi. Açıklamayı da kopyalamayı unutmayın.'); return; }
         if (is === 'paylas') {
