@@ -33,7 +33,40 @@ class SXF_Ek {
     }
 
     /* ---------------- otomatik konular ---------------- */
-    public static function ayar() { return wp_parse_args((array) get_option('sxf_oto', array()), array('acik' => 0, 'hafta' => 3, 'uye' => 0, 'kendi' => array(), 'kullanilan' => array(), 'uyarildi' => 0)); }
+    public static function ayar() { return wp_parse_args((array) get_option('sxf_oto', array()), array('acik' => 0, 'hafta' => 3, 'uye' => 0, 'kendi' => array(), 'kullanilan' => array(), 'uyarildi' => 0, 'yz' => 1)); }
+    /** yapay zekâ kullanılabilir mi (Soru-Cevap › Yapay zekâ cevapları’ndaki ücretsiz anahtarlar) */
+    public static function yz_var() { return class_exists('OSC_Sc_YZ') && method_exists('OSC_Sc_YZ', 'json_iste') && OSC_Sc_YZ::liste(); }
+    private static function benzer($a, $l) { $a = mb_strtolower($a, 'UTF-8'); foreach ($l as $b) { similar_text($a, mb_strtolower($b, 'UTF-8'), $y); if ($y >= 72) return true; } return false; }
+    /** yapay zekâyla yeni konu önerileri üretip kuyruğa ekler; eklenen sayı */
+    public static function yz_uret($adet = 6) {
+        if (!self::yz_var()) return 0; global $wpdb; @set_time_limit(240);
+        $K = SXF::t('konu'); $bl = array_values(array_filter(SXF::bolumler(), function ($b) { return $b->ust && empty($b->kilitli); }));
+        if (!$bl) return 0;
+        // en az konusu olan bölümlerden başla
+        $say = array(); foreach ($wpdb->get_results("SELECT bolum, COUNT(*) n FROM $K WHERE durum>=0 GROUP BY bolum") as $r) $say[(int) $r->bolum] = (int) $r->n;
+        usort($bl, function ($a, $b) use ($say) { return (isset($say[$a->id]) ? $say[$a->id] : 0) - (isset($say[$b->id]) ? $say[$b->id] : 0); });
+        $tum = $wpdb->get_col("SELECT baslik FROM $K WHERE durum>=0 ORDER BY id DESC LIMIT 400"); foreach (self::kuyruk() as $x) $tum[] = $x[1];
+        $ay = array(1 => 'Ocak (1. dönem sonu, karne ve yarıyıl tatili)', 2 => 'Şubat (2. dönem başlangıcı)', 3 => 'Mart (2. dönem 1. yazılılar, LGS/YKS hazırlık)', 4 => 'Nisan (ara tatil, sınav hazırlığı)', 5 => 'Mayıs (2. dönem 2. yazılılar, yıl sonu)', 6 => 'Haziran (LGS ve YKS dönemi, karne, yaz tatili)', 7 => 'Temmuz (yaz tatili, tercih dönemi)', 8 => 'Ağustos (yeni öğretim yılına hazırlık)', 9 => 'Eylül (okulların açılışı, uyum haftası, planlar)', 10 => 'Ekim (1. dönem ilk yazılılar, veli toplantıları)', 11 => 'Kasım (ara tatil, 1. dönem yazılıları, Öğretmenler Günü)', 12 => 'Aralık (1. dönem 2. yazılılar, dönem sonu hazırlığı)');
+        $n = 0; $a = self::ayar(); $deneme = 0;
+        foreach ($bl as $i => $b) {
+            if ($n >= $adet || $deneme >= $adet + 4) break; $deneme++;
+            $ust = SXF::bolum((int) $b->ust); $son = $wpdb->get_col($wpdb->prepare("SELECT baslik FROM $K WHERE bolum=%d AND durum>=0 ORDER BY id DESC LIMIT 25", $b->id));
+            $istem = "Türkiye’de öğretmenlerin, öğrencilerin ve velilerin kullandığı bir eğitim forumu için yeni bir tartışma konusu yaz.\n"
+                . "Bölüm: " . $b->ad . ($ust ? ' (' . $ust->ad . ')' : '') . ($b->aciklama ? "\nBölüm açıklaması: " . $b->aciklama : '') . "\nTarih: " . wp_date('j') . ' ' . $ay[(int) wp_date('n')] . ' ' . wp_date('Y') . "\n"
+                . ($son ? "Bu bölümde zaten açılmış konular (bunlara benzeyen konu YAZMA):\n- " . implode("\n- ", array_map(function ($x) { return mb_substr($x, 0, 90); }, $son)) . "\n" : '')
+                . "Kurallar:\n- Bölüme ve döneme uygun, üyelerin deneyimini paylaşmak isteyeceği, pratik ve olumlu bir konu seç (ör. sınıf içi uygulama, materyal, ölçme-değerlendirme, ders çalışma yöntemi, veli iletişimi).\n- Güncel haber, tarih, istatistik, yönetmelik maddesi, kişi ya da kurum adı UYDURMA; doğruluğundan emin olmadığın bilgi verme. Siyaset ve tartışmalı gündem konularına girme.\n- Başlık 6–14 kelime, merak uyandıran ama abartısız; büyük harf ve emoji kullanma.\n- İçerik 60–130 kelime: konuyu kısaca aç, kendi küçük bir önerini ya da örneğini ver, sonda üyelere 1–2 soru sor. Samimi ama özenli Türkçe; ‘biz ekip olarak’ gibi ifadeler kullanma.\n- Gerekirse [b]kalın[/b] ve [list][*]madde[/list] kullanabilirsin; bağlantı ekleme.\n"
+                . "Yalnızca şu JSON’u döndür: {\"baslik\": \"...\", \"icerik\": \"...\"}";
+            $d = OSC_Sc_YZ::json_iste($istem);
+            if (!$d) break;                                              // kota dolu / sağlayıcı yok
+            $bs = trim(preg_replace('/\s+/u', ' ', wp_strip_all_tags((string) ($d['baslik'] ?? '')))); $ic = trim(str_replace("\r", '', wp_strip_all_tags((string) ($d['icerik'] ?? ''))));
+            $bs = rtrim($bs, '.'); $ic = preg_replace('/\*\*(.+?)\*\*/u', '[b]$1[/b]', $ic);
+            $lb = mb_strlen($bs, 'UTF-8'); $li = mb_strlen($ic, 'UTF-8');
+            if ($lb < 12 || $lb > 130 || $li < 150 || $li > 1600 || preg_match('#https?://|www\.|yapay zek|dil modeli#iu', $bs . ' ' . $ic) || !preg_match('/[çğışöü]/iu', $ic) || self::benzer($bs, $tum)) continue;
+            $a = self::ayar(); $a['kendi'][] = array($b->slug, $bs, $ic, 1, 'yz'); $a['uyarildi'] = 0; update_option('sxf_oto', $a, false);
+            $tum[] = $bs; $n++;
+        }
+        return $n;
+    }
     /** sıradaki konular: önce yöneticinin eklediği konular, sonra hazır havuz */
     public static function kuyruk() {
         $a = self::ayar(); $k = array();
@@ -59,6 +92,7 @@ class SXF_Ek {
         if ($a['acik'] && self::gun_uygun((int) $a['hafta'])) {
             $son = get_option('sxf_oto_son'); if ($son !== wp_date('Y-m-d')) { update_option('sxf_oto_son', wp_date('Y-m-d'), false); self::siradaki_ac(); }
             $kalan = count(self::kuyruk());
+            if ($kalan <= 4 && $a['yz'] && self::yz_var() && get_option('sxf_oto_yz_son') !== wp_date('Y-m-d')) { update_option('sxf_oto_yz_son', wp_date('Y-m-d'), false); $kalan += self::yz_uret(6); $a = self::ayar(); }
             if ($kalan <= 3 && !$a['uyarildi']) { $a = self::ayar(); $a['uyarildi'] = 1; update_option('sxf_oto', $a, false); wp_mail(get_option('admin_email'), 'Forum: otomatik konu kuyruğu bitmek üzere', 'Otomatik açılacak ' . $kalan . ' konu kaldı. Yönetim panelinde Forum › Otomatik konular sayfasından yeni konu ekleyebilirsiniz: ' . admin_url('admin.php?page=sxf-oto')); }
         }
         if ((int) wp_date('N') === 1 && get_option('sxf_ozet_son') !== wp_date('o-W')) { update_option('sxf_ozet_son', wp_date('o-W'), false); self::haftalik_ozet(); }
@@ -76,7 +110,8 @@ class SXF_Ek {
     /* ---------------- yönetim: otomatik konular ---------------- */
     public static function a_islem() {
         if (empty($_POST['sxf_oto']) || !current_user_can('manage_options')) return; check_admin_referer('sxf_oto'); $a = self::ayar(); $i = sanitize_key($_POST['sxf_oto']);
-        if (isset($_POST['uye'])) { $a['acik'] = empty($_POST['acik']) ? 0 : 1; $a['hafta'] = max(1, min(5, (int) $_POST['hafta'])); $a['uye'] = (int) $_POST['uye']; }
+        if (isset($_POST['uye'])) { $a['acik'] = empty($_POST['acik']) ? 0 : 1; $a['hafta'] = max(1, min(5, (int) $_POST['hafta'])); $a['uye'] = (int) $_POST['uye']; $a['yz'] = empty($_POST['yz']) ? 0 : 1; }
+        if ($i === 'yz_uret') { update_option('sxf_oto', $a, false); $n = self::yz_uret(max(1, min(12, (int) ($_POST['adet'] ?? 6)))); wp_safe_redirect(admin_url('admin.php?page=sxf-oto&yz=' . $n)); exit; }
         if ($i === 'yeni_bolum') { update_option('sxf_oto', $a, false); $n = 0; foreach (SXF_Otomatik::sinif_konulari() as $x) if (self::konu_ac((int) $a['uye'], $x[0], $x[1], $x[2]) && ++$n) { $a = self::ayar(); $a['kullanilan'][] = md5($x[1]); update_option('sxf_oto', $a, false); } wp_safe_redirect(admin_url('admin.php?page=sxf-oto&yb=' . $n)); exit; }
         if ($i === 'ekle') { $b = SXF::bolum((int) $_POST['bolum']); $bs = mb_substr(trim(sanitize_text_field(wp_unslash($_POST['baslik'] ?? ''))), 0, 150); $ic = trim(sanitize_textarea_field(wp_unslash($_POST['icerik'] ?? '')));
             if ($b && $b->ust && mb_strlen($bs) >= 5 && mb_strlen($ic) >= 10) { $a['kendi'][] = array($b->slug, $bs, $ic, 1); $a['uyarildi'] = 0; } }
@@ -88,16 +123,16 @@ class SXF_Ek {
     public static function a_oto() {
         $a = self::ayar(); $q = self::kuyruk(); $adminler = get_users(array('role__in' => array('administrator', 'editor'), 'number' => 50));
         echo '<div class="wrap"><h1>Otomatik konular</h1>' . (isset($_GET['ok']) ? '<div class="notice notice-success"><p>Kaydedildi.</p></div>' : '') . (isset($_GET['acildi']) ? '<div class="notice notice-' . ((int) $_GET['acildi'] ? 'success' : 'error') . '"><p>' . ((int) $_GET['acildi'] ? 'Konu açıldı. <a href="' . esc_url(SXF::url('son-mesajlar')) . '" target="_blank">Gör ↗</a>' : 'Konu açılamadı: önce konuları açacak hesabı seçip kaydedin.') . '</p></div>' : '');
-        echo '<p>Açıksa sıradaki konu seçtiğiniz günlerde sabah 10 sularında, aşağıda seçtiğiniz hesabın adıyla kendiliğinden açılır. Konular forumda bu hesabın adı ve “Yönetici” etiketiyle görünür; başka üyeler adına konu ya da cevap yazılmaz. Önce sizin eklediğiniz konular, sonra hazır konular açılır. Kuyrukta 3 konu kalınca size e-posta gelir.</p>';
+        echo '<p>Açıksa sıradaki konu seçtiğiniz günlerde sabah 10 sularında, aşağıda seçtiğiniz hesabın adıyla kendiliğinden açılır. Konular forumda bu hesabın adı ve “Yönetici” etiketiyle görünür; başka üyeler adına konu ya da cevap yazılmaz. Önce sizin eklediğiniz ve yapay zekânın önerdiği konular, sonra hazır konular açılır. Hazır konular bitince, yapay zekâ açıksa kuyruk kendiliğinden yeni konularla dolar; kapalıysa kuyrukta 3 konu kalınca size e-posta gelir.</p>';
         echo '<form method="post" style="background:#fff;border:1px solid #c3c4c7;padding:4px 20px 12px;max-width:900px">'; wp_nonce_field('sxf_oto');
         echo '<table class="form-table"><tr><th>Otomatik konu</th><td><label><input type="checkbox" name="acik" value="1"' . checked($a['acik'], 1, false) . '> Açık</label></td></tr><tr><th>Haftada</th><td><select name="hafta">';
         $gun = array(1 => 'Pazartesi', 2 => 'Pazartesi, Perşembe', 3 => 'Pazartesi, Çarşamba, Cuma', 4 => 'Pzt, Salı, Perşembe, Cuma', 5 => 'Hafta içi her gün');
         foreach ($gun as $n => $g) echo '<option value="' . $n . '"' . selected($a['hafta'], $n, false) . '>' . $n . ' konu (' . $g . ')</option>';
-        echo '</select></td></tr><tr><th>Konuları açan hesap</th><td><select name="uye"><option value="0">— Seçin —</option>';
+        echo '</select></td></tr><tr><th>Yapay zekâ</th><td><label><input type="checkbox" name="yz" value="1"' . checked($a['yz'], 1, false) . '> Kuyruk azalınca yapay zekâyla yeni konu önerileri üret ve kuyruğa ekle</label><p class="description">' . (self::yz_var() ? '✓ Ücretsiz yapay zekâ anahtarları hazır. Kuyrukta 4 konu kalınca günde bir kez 6 yeni konu üretilir; bölüm, dönem (ör. yazılı haftaları) ve daha önce açılan konular dikkate alınır, benzer başlıklar elenir. Konular açılmadan önce aşağıdaki listede görünür; beğenmediğinizi “Kuyruktan çıkarın”.' : '⚠ Ücretsiz yapay zekâ anahtarı yok. <a href="' . esc_url(admin_url('edit.php?post_type=osc_soru&page=osc-sc-yz')) . '">Soru-Cevap › Yapay zekâ cevapları</a> sayfasında anahtar girince bu özellik çalışır (aynı anahtarlar kullanılır).') . '</p></td></tr><tr><th>Konuları açan hesap</th><td><select name="uye"><option value="0">— Seçin —</option>';
         foreach ($adminler as $u) echo '<option value="' . (int) $u->ID . '"' . selected($a['uye'], $u->ID, false) . '>' . esc_html($u->display_name . ' (' . $u->user_login . ')') . '</option>';
-        echo '</select><p class="description">Görünen adı “Soruindir Ekibi” olan bir yönetici hesabı önerilir (Kullanıcılar › Profil › Herkese açık görünen ad).</p></td></tr></table><p><button class="button button-primary" name="sxf_oto" value="ayar">Kaydet</button> <button class="button" name="sxf_oto" value="simdi">Sıradaki konuyu şimdi aç</button> <button class="button" name="sxf_oto" value="yeni_bolum" onclick="return confirm(\'Sınıf Sınıf Paylaşım bölümlerine ' . count(SXF_Otomatik::sinif_konulari()) . ' konu şimdi açılsın mı?\')">Yeni sınıf bölümlerinin konularını şimdi aç</button></p></form>' . (isset($_GET['yb']) ? '<div class="notice notice-' . ((int) $_GET['yb'] ? 'success' : 'error') . ' inline"><p>' . ((int) $_GET['yb'] ? (int) $_GET['yb'] . ' konu açıldı.' : 'Konu açılamadı: konuları açacak hesabı seçin (ya da konular zaten açılmış).') . '</p></div>' : '');
+        echo '</select><p class="description">Görünen adı “Soruindir Ekibi” olan bir yönetici hesabı önerilir (Kullanıcılar › Profil › Herkese açık görünen ad).</p></td></tr></table><p><button class="button button-primary" name="sxf_oto" value="ayar">Kaydet</button> <button class="button" name="sxf_oto" value="simdi">Sıradaki konuyu şimdi aç</button> <button class="button" name="sxf_oto" value="yz_uret" onclick="this.textContent=\'Üretiliyor… (1–2 dk)\'"' . (self::yz_var() ? '' : ' disabled') . '>🤖 Yapay zekâyla 6 konu üret</button> <button class="button" name="sxf_oto" value="yeni_bolum" onclick="return confirm(\'Sınıf Sınıf Paylaşım bölümlerine ' . count(SXF_Otomatik::sinif_konulari()) . ' konu şimdi açılsın mı?\')">Yeni sınıf bölümlerinin konularını şimdi aç</button></p></form>' . (isset($_GET['yz']) ? '<div class="notice notice-' . ((int) $_GET['yz'] ? 'success' : 'error') . ' inline"><p>' . ((int) $_GET['yz'] ? (int) $_GET['yz'] . ' yeni konu önerisi kuyruğa eklendi. Aşağıdan kontrol edin.' : 'Konu üretilemedi: yapay zekâ anahtarlarının kotası dolu olabilir. “Soru-Cevap › Yapay zekâ cevapları” sayfasından durumu kontrol edin.') . '</p></div>' : '') . (isset($_GET['yb']) ? '<div class="notice notice-' . ((int) $_GET['yb'] ? 'success' : 'error') . ' inline"><p>' . ((int) $_GET['yb'] ? (int) $_GET['yb'] . ' konu açıldı.' : 'Konu açılamadı: konuları açacak hesabı seçin (ya da konular zaten açılmış).') . '</p></div>' : '');
         echo '<h2>Sıradaki konular (' . count($q) . ')</h2><table class="widefat striped" style="max-width:900px"><thead><tr><th style="width:40px">#</th><th>Başlık</th><th>Bölüm</th><th></th></tr></thead><tbody>';
-        foreach (array_slice($q, 0, 60) as $n => $x) { $b = SXF::bolum_slug($x[0]); echo '<tr><td>' . ($n + 1) . '</td><td>' . esc_html($x[1]) . (!empty($x[3]) ? ' <span style="color:#2271b1">(sizin eklediğiniz)</span>' : '') . '</td><td>' . esc_html($b ? $b->ad : $x[0]) . '</td><td><form method="post" style="display:inline">' . wp_nonce_field('sxf_oto', '_wpnonce', true, false) . '<input type="hidden" name="n" value="' . $n . '"><button class="button button-small" name="sxf_oto" value="sil">Kuyruktan çıkar</button></form></td></tr>'; }
+        foreach (array_slice($q, 0, 60) as $n => $x) { $b = SXF::bolum_slug($x[0]); echo '<tr><td>' . ($n + 1) . '</td><td>' . esc_html($x[1]) . (!empty($x[4]) && $x[4] === 'yz' ? ' <span style="color:#7c3aed">(yapay zekâ önerisi)</span> <details style="display:inline"><summary style="cursor:pointer;color:#2271b1;display:inline">içerik</summary><div style="white-space:pre-wrap;background:#f6f7f7;padding:8px;margin-top:4px">' . esc_html($x[2]) . '</div></details>' : (!empty($x[3]) ? ' <span style="color:#2271b1">(sizin eklediğiniz)</span>' : '')) . '</td><td>' . esc_html($b ? $b->ad : $x[0]) . '</td><td><form method="post" style="display:inline">' . wp_nonce_field('sxf_oto', '_wpnonce', true, false) . '<input type="hidden" name="n" value="' . $n . '"><button class="button button-small" name="sxf_oto" value="sil">Kuyruktan çıkar</button></form></td></tr>'; }
         if (!$q) echo '<tr><td colspan="4">Kuyruk boş. Aşağıdan konu ekleyin.</td></tr>';
         echo '</tbody></table><h2>Kuyruğa konu ekle</h2><form method="post" style="background:#fff;border:1px solid #c3c4c7;padding:4px 20px 12px;max-width:900px">'; wp_nonce_field('sxf_oto');
         echo '<table class="form-table"><tr><th>Bölüm</th><td><select name="bolum">'; foreach (SXF::bolumler() as $b) if ($b->ust) echo '<option value="' . (int) $b->id . '">' . esc_html($b->ad) . '</option>'; echo '</select></td></tr>';

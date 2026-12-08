@@ -950,6 +950,8 @@ class OSC_Sc_YZ {
     }
     private static function json($t) { if (!is_string($t)) return null; $t = trim(preg_replace('/^```(?:json)?|```$/m', '', trim($t))); $d = json_decode($t, true); if (!is_array($d) && preg_match('/\{.*\}/s', $t, $m)) $d = json_decode($m[0], true); return is_array($d) ? $d : null; }
     /** sağlayıcıları sırayla dener; [veri, sağlayıcı anahtarı] */
+    /** başka modüller için: ücretsiz sağlayıcılarla JSON iste (null: sağlayıcı yok/kota dolu) */
+    public static function json_iste($istem) { if (!self::liste()) return null; list($d) = self::iste($istem); return $d; }
     private static function iste($istem, $haric = '') {
         $l = self::liste(); if ($haric && count($l) > 1) usort($l, function ($a, $b) use ($haric) { return ($a[0] === $haric) - ($b[0] === $haric); });
         foreach ($l as $s) { $t = self::sor($s, $istem); if (is_wp_error($t)) continue; $d = self::json($t); if ($d) return array($d, $s); }
