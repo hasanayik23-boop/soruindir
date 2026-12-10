@@ -111,7 +111,7 @@ $sxd_link = get_permalink();
     .sxd-alt .sxd-forum b { position:absolute; top:-9px; right:-6px; padding:2px 7px; border-radius:99px; background:#E11D48; color:#fff; font-size:10.5px; font-weight:800; letter-spacing:.04em; box-shadow:0 4px 10px -4px rgba(225,29,72,.9); }
     @keyframes sxdNabiz { 0%,100% { box-shadow:0 0 0 3px rgba(250,204,21,.35),0 14px 26px -12px rgba(234,88,12,.9); } 50% { box-shadow:0 0 0 8px rgba(250,204,21,.12),0 14px 26px -12px rgba(234,88,12,.9); } }
     @keyframes sxdSalla { 0%,70%,100% { transform:rotate(0); } 76% { transform:rotate(-14deg); } 82% { transform:rotate(12deg); } 88% { transform:rotate(-8deg); } 94% { transform:rotate(4deg); } }
-    .sxd-alt .sxd-gonder { margin-left:auto; gap:10px; padding:6px 16px 6px 6px; border:1.5px dashed #86CFA8; background:linear-gradient(135deg,#F0FBF5,#F4FAFF); box-shadow:none; }
+    .sxd-alt .sxd-gonder { flex:1 1 auto; min-width:0; gap:10px; padding:6px 16px 6px 6px; border:1.5px dashed #86CFA8; background:linear-gradient(135deg,#F0FBF5,#F4FAFF); box-shadow:none; }
     .sxd-alt .sxd-gonder:hover { border-style:solid; border-color:#22A06B; box-shadow:0 12px 24px -16px rgba(21,128,61,.7); }
     .sxd-gonder i { flex:0 0 36px; height:36px; border-radius:50%; display:grid; place-items:center; background:linear-gradient(135deg,#34D399,#16A34A); color:#fff; box-shadow:0 8px 16px -8px rgba(22,163,74,.9); }
     .sxd-gonder i svg { width:18px; height:18px; }
