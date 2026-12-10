@@ -12051,6 +12051,84 @@ OSC_Sc_YZ::kur();
 }
 
 /* =====================================================================
+ * Yorum kalkanı: WordPress yorumlarında bot ve spam engeli
+ *  - Misafir yorumları için tarayıcıda çözülen iş kanıtı + tek kullanımlık imzalı jeton (formsuz, doğrudan
+ *    wp-comments-post.php’ye gönderilen bot yorumları reddedilir), gizli tuzak alan, (varsa) Turnstile
+ *  - Bağlantı, e-posta, web sitesi alanı, yabancı alfabe (Kiril, Çince…) ve yasaklı kelime içeren yorumlar reddedilir
+ *  - IP başına sınır; geri izleme (trackback/pingback) kapalı
+ * ===================================================================== */
+if (!class_exists('OSC_Yorum_Kalkan')) {
+class OSC_Yorum_Kalkan {
+    public static function kur() {
+        // geri izlemeler: en büyük spam kaynağı
+        add_filter('pings_open', '__return_false', 99);
+        add_filter('xmlrpc_methods', function ($m) { unset($m['pingback.ping'], $m['pingback.extensions.getPingbacks']); return $m; });
+        add_filter('wp_headers', function ($h) { unset($h['X-Pingback']); return $h; });
+        // formdan web sitesi alanını kaldır, doğrulama alanlarını ekle
+        add_filter('comment_form_default_fields', function ($f) { unset($f['url']); return $f; }, 99);
+        add_action('comment_form_after_fields', array(__CLASS__, 'alanlar'));
+        add_action('comment_form', array(__CLASS__, 'betik'));
+        add_filter('preprocess_comment', array(__CLASS__, 'denetle'), 1);
+        add_action('admin_menu', function () { add_comments_page('Yorum kalkanı', 'Yorum kalkanı', 'moderate_comments', 'osc-kalkan', array('OSC_Yorum_Kalkan', 'sayfa')); });
+        add_action('admin_init', array(__CLASS__, 'temizle'));
+    }
+    public static function alanlar() { if (is_user_logged_in()) return; echo '<p style="position:absolute;left:-9999px" aria-hidden="true"><input type="text" name="web" tabindex="-1" autocomplete="off"></p>' . OSC_Sc_YZ::form_alanlari(); }
+    public static function betik() { if (is_user_logged_in()) return; echo '<script>(function(){var f=document.getElementById("commentform")||document.querySelector("form.comment-form");if(f)f.setAttribute("data-pow","1");})();</script>' . OSC_Sc_YZ::betik(); }
+    private static function sayac($k) { $s = (array) get_option('osc_kalkan_say', array()); $s[$k] = (isset($s[$k]) ? (int) $s[$k] : 0) + 1; update_option('osc_kalkan_say', $s, false); }
+    private static function reddet($neden, $msj) {
+        self::sayac($neden); self::sayac('toplam');
+        wp_die('<p>' . esc_html($msj) . '</p><p><a href="javascript:history.back()">« Geri dön</a></p>', 'Yorum gönderilemedi', array('response' => 403, 'back_link' => false));
+    }
+    public static function denetle($c) {
+        $tip = isset($c['comment_type']) ? $c['comment_type'] : '';
+        if (in_array($tip, array('pingback', 'trackback'), true)) self::reddet('geri_izleme', 'Geri izlemeler kapalı.');
+        if (!in_array($tip, array('', 'comment'), true)) return $c;      // soru-cevap vb. kendi denetimini yapar
+        if (is_user_logged_in() && current_user_can('moderate_comments')) return $c;
+        $metin = (string) ($c['comment_content'] ?? ''); $ad = (string) ($c['comment_author'] ?? ''); $hep = $metin . ' ' . $ad . ' ' . ($c['comment_author_url'] ?? '');
+        if (!is_user_logged_in()) {
+            $h = OSC_Sc_YZ::denetle_misafir(); if ($h) self::reddet('bot', $h);
+            OSC_Sc_YZ::harca();
+        }
+        if (!empty($c['comment_author_url'])) self::reddet('baglanti', 'Yorumlarda web sitesi adresi kullanılamaz.');
+        if (preg_match('#(https?://|www\.|\[url|<a\s|\.(com|net|org|ru|xyz|top|info|biz|io|online|site|shop)\b)#i', $hep)) self::reddet('baglanti', 'Yorumlarda bağlantı paylaşılamaz.');
+        if (preg_match('/\p{Cyrillic}|\p{Han}|\p{Hiragana}|\p{Katakana}|\p{Hangul}|\p{Thai}/u', $hep)) self::reddet('alfabe', 'Yorumunuz gönderilemedi.');
+        $duz = trim(preg_replace('/\s+/u', ' ', wp_strip_all_tags($metin)));
+        if (mb_strlen($duz, 'UTF-8') < 3 || preg_match('/(.)\1{9,}/u', $duz)) self::reddet('anlamsiz', 'Lütfen anlamlı bir yorum yazın.');
+        $yasak = array_filter(array_map('trim', explode("\n", mb_strtolower((string) get_option('osc_sc_yasak', ''), 'UTF-8'))));
+        $kk = mb_strtolower($hep, 'UTF-8'); foreach ($yasak as $y) if ($y !== '' && mb_strpos($kk, $y) !== false) self::reddet('yasak', 'Yorumunuz uygun olmayan ifadeler içeriyor.');
+        if (!is_user_logged_in()) {
+            $ip = md5(OSC_Tk::ip() . wp_salt('nonce')); $k1 = 'osc_yk_s_' . $ip; $k2 = 'osc_yk_g_' . $ip;
+            if ((int) get_transient($k1) >= 3 || (int) get_transient($k2) >= 10) self::reddet('sinir', 'Kısa sürede çok fazla yorum gönderdiniz. Daha sonra tekrar deneyin.');
+            set_transient($k1, (int) get_transient($k1) + 1, 10 * MINUTE_IN_SECONDS); set_transient($k2, (int) get_transient($k2) + 1, DAY_IN_SECONDS);
+        }
+        return $c;
+    }
+    /** bekleyen yorumlarda spam olanları toplu olarak spam’e taşı */
+    public static function temizle() {
+        if (empty($_POST['osc_kalkan_temizle']) || !current_user_can('moderate_comments')) return; check_admin_referer('osc_kalkan');
+        $n = 0;
+        foreach (get_comments(array('status' => 'hold', 'type__in' => array('comment', 'pingback', 'trackback'), 'number' => 2000)) as $c) {
+            $hep = $c->comment_content . ' ' . $c->comment_author . ' ' . $c->comment_author_url;
+            if (in_array($c->comment_type, array('pingback', 'trackback'), true) || $c->comment_author_url || preg_match('#(https?://|www\.|\[url|<a\s)#i', $hep) || preg_match('/\p{Cyrillic}|\p{Han}|\p{Hangul}|\p{Thai}/u', $hep)) { wp_spam_comment($c->comment_ID); $n++; }
+        }
+        wp_safe_redirect(admin_url('edit-comments.php?page=osc-kalkan&tasindi=' . $n)); exit;
+    }
+    public static function sayfa() {
+        $s = (array) get_option('osc_kalkan_say', array()); $g = function ($k) use ($s) { return isset($s[$k]) ? number_format_i18n((int) $s[$k]) : '0'; };
+        $bek = (int) get_comments(array('status' => 'hold', 'type__in' => array('comment', 'pingback', 'trackback'), 'count' => true));
+        echo '<div class="wrap"><h1>🛡️ Yorum kalkanı</h1>';
+        if (isset($_GET['tasindi'])) echo '<div class="notice notice-success"><p>' . (int) $_GET['tasindi'] . ' yorum spam’e taşındı.</p></div>';
+        echo '<p style="max-width:780px">Misafir yorumları artık tarayıcıda çözülen bir güvenlik kontrolünden geçmeden kabul edilmez; formu kullanmadan doğrudan gönderen botlar reddedilir. Bağlantı, web sitesi adresi, Kiril/Çince gibi yabancı alfabe ve yasaklı kelime (Soru-Cevap › Ayarlar) içeren yorumlar, IP başına 10 dakikada 3’ten / günde 10’dan fazla yorum ve geri izlemeler (pingback/trackback) engellenir. Reddedilen yorumlar panele hiç düşmez.</p>';
+        echo '<table class="widefat striped" style="max-width:520px"><tbody><tr><th>Toplam engellenen</th><td><b>' . $g('toplam') . '</b></td></tr><tr><td>Bot (güvenlik kontrolü yok)</td><td>' . $g('bot') . '</td></tr><tr><td>Bağlantı / web sitesi</td><td>' . $g('baglanti') . '</td></tr><tr><td>Yabancı alfabe</td><td>' . $g('alfabe') . '</td></tr><tr><td>Yasaklı kelime</td><td>' . $g('yasak') . '</td></tr><tr><td>Çok sık yorum</td><td>' . $g('sinir') . '</td></tr><tr><td>Geri izleme</td><td>' . $g('geri_izleme') . '</td></tr><tr><td>Anlamsız metin</td><td>' . $g('anlamsiz') . '</td></tr></tbody></table>';
+        echo '<h2>Mevcut bekleyen yorumlar</h2><p>Onay bekleyen yorum: <b>' . $bek . '</b>. Bağlantı, web sitesi adresi ya da yabancı alfabe içerenleri ve geri izlemeleri tek tıkla spam’e taşıyabilirsiniz (spam klasöründen geri alınabilir).</p><form method="post">';
+        wp_nonce_field('osc_kalkan'); echo '<button class="button button-primary" name="osc_kalkan_temizle" value="1">Bekleyen spam yorumları spam’e taşı</button></form>';
+        echo '<p class="description" style="margin-top:14px;max-width:780px">Daha da güçlü koruma için <a href="' . esc_url(admin_url('edit.php?post_type=osc_soru&page=osc-sc-yz')) . '">Soru-Cevap › Yapay zekâ cevapları</a> sayfasındaki ücretsiz Cloudflare Turnstile anahtarını girin; yorum formlarına da otomatik eklenir.</p></div>';
+    }
+}
+OSC_Yorum_Kalkan::kur();
+}
+
+/* =====================================================================
  * Instagram: soruyu tek tıkla görsel yap (soruindir.net markalı) ve paylaş
  *  - Yönetici/editör sorunun yanında “📸 Instagram” düğmesini görür
  *  - Görsel tarayıcıda çizilir; telefonda Paylaş ile Instagram seçilir ya da indirilir
