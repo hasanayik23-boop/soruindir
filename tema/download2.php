@@ -139,8 +139,9 @@ $sxd_link = get_permalink();
     /* eski single.php eklemeleri varsa tekrar görünmesin */
     .sxd .sxs-forum-b, .sxd-dis ~ div > .sxs-forum-b, .sxd-sc ~ .sxs-sc { display:none !important; }
     @media (max-width:600px) {
-        .sxd-dis { padding:14px; border-radius:24px; }
-        .sxd { border-radius:20px; }
+        .sxd-dis { width:100vw; max-width:100vw; margin-left:calc(50% - 50vw); margin-right:calc(50% - 50vw); padding:16px 10px 18px; border-radius:0; }
+        .sxd-dis::before { width:240px; height:240px; top:-110px; left:-80px; }
+        .sxd { border-radius:18px; }
         .sxd-top { padding:16px; gap:12px; flex-wrap:wrap; }
         .sxd-file { flex-basis:48px; height:58px; }
         .sxd-head h2 { font-size:19px; }
