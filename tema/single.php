@@ -445,27 +445,7 @@ $sxs_is_test = function ($p) { return $p->post_type === 'osc_quiz' || strpos((st
                         $dl_file = get_stylesheet_directory() . '/download2.php';
                         if (!file_exists($dl_file)) $dl_file = get_template_directory() . '/download2.php';
                         if (file_exists($dl_file)) {
-                            // download2.php’nin çıktısına dokunmadan: “Teşekkür et”in yanına Forum düğmesi, kutunun altına Soru-Cevap kartı
-                            ob_start(); include $dl_file; $sxs_dl = ob_get_clean();
-                            $sxs_fr = class_exists('SXF') ? '<a class="sxs-forum-b" href="' . esc_url(home_url('/forum/')) . '"><i aria-hidden="true">💬</i><span><b>Forumda konuş</b><small>Soru sor, fikrini paylaş</small></span></a>' : '';
-                            if ($sxs_fr) {
-                                $sxs_n = 0; $sxs_dl = preg_replace('~<(a|button)\b[^>]*>(?:(?!</\1>).)*?te[şs]ekk[üu]r(?:(?!</\1>).)*?</\1>~isu', '$0' . $sxs_fr, $sxs_dl, 1, $sxs_n);
-                                if (!$sxs_n) $sxs_dl .= '<div style="margin-top:12px">' . $sxs_fr . '</div>';
-                            }
-                            echo $sxs_dl;
-                            if (class_exists('OSC_Forum')) {
-                                // başlıktan ders ve sınıfı tahmin et → ilgili soruları göster
-                                $sxs_t = mb_strtolower(strtr(get_the_title(), array('İ' => 'i', 'I' => 'ı')), 'UTF-8'); $sxs_ders = ''; $sxs_sn = preg_match('/(\d{1,2})\s*\.?\s*sınıf/u', $sxs_t, $sxs_m) ? (int) $sxs_m[1] : 0;
-                                foreach (array('Fen Bilimleri' => 'fen', 'Sosyal Bilgiler' => 'sosyal', 'T.C. İnkılap Tarihi' => 'inkılap', 'Türk Dili ve Edebiyatı' => 'edebiyat', 'Matematik' => 'matematik', 'Türkçe' => 'türkçe', 'İngilizce' => 'ingilizce', 'Din Kültürü' => 'din kültürü', 'Hayat Bilgisi' => 'hayat bilgisi', 'Fizik' => 'fizik', 'Kimya' => 'kimya', 'Biyoloji' => 'biyoloji', 'Coğrafya' => 'coğrafya', 'Tarih' => 'tarih', 'Felsefe' => 'felsefe') as $sxs_d => $sxs_k) if (mb_strpos($sxs_t, $sxs_k) !== false) { $sxs_ders = $sxs_d; break; }
-                                if ($sxs_sn < 1 || $sxs_sn > 12) $sxs_sn = 0;
-                                $sxs_mq = array(); if ($sxs_ders) $sxs_mq[] = array('key' => '_sc_ders', 'value' => $sxs_ders);
-                                $sxs_q = new WP_Query(array('post_type' => 'osc_soru', 'post_status' => 'publish', 'posts_per_page' => 3, 'no_found_rows' => true, 'meta_query' => $sxs_sn ? array_merge($sxs_mq, array(array('key' => '_sc_sinif', 'value' => $sxs_sn))) : $sxs_mq));
-                                if ($sxs_sn && count($sxs_q->posts) < 3) { $sxs_ek = new WP_Query(array('post_type' => 'osc_soru', 'post_status' => 'publish', 'posts_per_page' => 3 - count($sxs_q->posts), 'no_found_rows' => true, 'post__not_in' => wp_list_pluck($sxs_q->posts, 'ID') ?: array(0), 'meta_query' => $sxs_mq)); $sxs_q->posts = array_merge($sxs_q->posts, $sxs_ek->posts); }
-                                $sxs_url = add_query_arg(array_filter(array('ders' => $sxs_ders, 'sinif' => $sxs_sn ?: '')), home_url('/soru-cevap/'));
-                                echo '<div class="sxs-sc"><div class="sxs-sc-bas"><i aria-hidden="true">🙋</i><div><b>' . ($sxs_ders ? esc_html($sxs_ders) . ' konusunda takıldığın bir soru mu var?' : 'Takıldığın bir soru mu var?') . '</b><span>Soru-Cevap’ta sor; öğretmenler ve öğrenciler adım adım açıklasın. Üye olmadan da sorabilirsin.</span></div></div>';
-                                if ($sxs_q->posts) { echo '<div class="sxs-sc-l">'; foreach ($sxs_q->posts as $sxs_p) { $sxs_c = (int) get_post_meta($sxs_p->ID, '_sc_cevap', true); echo '<a href="' . esc_url(OSC_Forum::url($sxs_p->ID)) . '"><span>' . esc_html($sxs_p->post_title) . '</span><em>' . ($sxs_c ? $sxs_c . ' cevap' : 'cevap bekliyor') . '</em></a>'; } echo '</div>'; }
-                                echo '<div class="sxs-sc-d"><a class="sxs-sc-sor" href="' . esc_url(home_url('/soru-cevap/sor/')) . '">✍️ Soru sor</a><a class="sxs-sc-tum" href="' . esc_url($sxs_url) . '">' . ($sxs_ders ? esc_html($sxs_ders) . ' sorularını gör' : 'Tüm soruları gör') . ' →</a></div></div>';
-                            }
+                            include $dl_file;
                         } else {
                             echo '<p style="padding:14px 16px;border-radius:14px;background:#FDF0F4;color:#B92D5F;font-weight:600;">İndirme kutusu yüklenemedi (download2.php bulunamadı).</p>';
                         }
