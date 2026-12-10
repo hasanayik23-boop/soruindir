@@ -313,6 +313,20 @@ $sxs_is_test = function ($p) { return $p->post_type === 'osc_quiz' || strpos((st
     .sxs-prose > table, .sxs-prose > .wp-block-table table { width:100%; border-collapse:collapse; margin:0 0 1.2em; font-size:15px; }
     .sxs-prose > table td, .sxs-prose > table th, .sxs-prose > .wp-block-table td, .sxs-prose > .wp-block-table th { border:1px solid #E4E7EE; padding:8px 12px; text-align:left; }
     .sxs-download { margin-top:28px; }
+    .sxs .sxs-forum-b { display:inline-flex; align-items:center; gap:10px; margin:6px 0 6px 10px; padding:9px 16px 9px 10px; border-radius:16px; color:#fff !important; text-decoration:none !important; vertical-align:middle; background:linear-gradient(135deg,#4F46E5,#7C3AED 60%,#DB2777); box-shadow:0 10px 22px -12px rgba(109,40,217,.9); transition:transform .15s, box-shadow .15s; position:relative; overflow:hidden; }
+    .sxs .sxs-forum-b:hover { transform:translateY(-2px); box-shadow:0 16px 28px -12px rgba(109,40,217,.95); }
+    .sxs .sxs-forum-b:after { content:""; position:absolute; top:0; left:-60%; width:40%; height:100%; background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent); animation:sxsParla 3.2s ease-in-out infinite; }
+    @keyframes sxsParla { 0%,60% { left:-60%; } 100% { left:130%; } }
+    .sxs-forum-b i { flex:0 0 34px; height:34px; border-radius:11px; display:grid; place-items:center; background:rgba(255,255,255,.2); font-style:normal; font-size:18px; }
+    .sxs-forum-b span { display:grid; line-height:1.15; text-align:left; } .sxs-forum-b b { font-size:14.5px; } .sxs-forum-b small { font-size:11.5px; opacity:.85; font-weight:600; }
+    .sxs-sc { margin-top:16px; padding:18px; border-radius:20px; background:linear-gradient(135deg,#EEF4FF,#F7F2FF 60%,#FFF4F8); border:1px solid #DCE4F7; }
+    .sxs-sc-bas { display:flex; gap:12px; align-items:flex-start; } .sxs-sc-bas i { flex:0 0 44px; height:44px; border-radius:14px; display:grid; place-items:center; background:#fff; font-style:normal; font-size:22px; box-shadow:0 6px 14px -8px rgba(30,60,120,.5); }
+    .sxs-sc-bas b { display:block; font-size:16px; color:#16233F; line-height:1.35; } .sxs-sc-bas span { display:block; margin-top:3px; font-size:13.5px; color:#55657F; line-height:1.45; }
+    .sxs-sc-l { display:grid; gap:6px; margin-top:12px; } .sxs .sxs-sc-l a { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:10px 12px; border-radius:12px; background:rgba(255,255,255,.85); color:#16233F !important; text-decoration:none !important; font-weight:650; font-size:14px; transition:background .15s; }
+    .sxs .sxs-sc-l a:hover { background:#fff; } .sxs-sc-l em { flex:0 0 auto; font-style:normal; font-size:12px; font-weight:700; color:#2F80ED; background:#EAF2FD; padding:2px 9px; border-radius:99px; }
+    .sxs-sc-d { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; } .sxs .sxs-sc-d a { display:inline-flex; align-items:center; padding:10px 16px; border-radius:12px; font-weight:700; font-size:14px; text-decoration:none !important; }
+    .sxs .sxs-sc-sor { background:linear-gradient(135deg,#2F80ED,#1D5FD0); color:#fff !important; box-shadow:0 8px 18px -10px rgba(29,95,208,.9); } .sxs .sxs-sc-tum { background:#fff; color:#1D4ED8 !important; border:1px solid #D6E2F5; }
+    @media (max-width:600px) { .sxs .sxs-forum-b { margin:10px 0 0; display:flex; width:100%; } .sxs-sc-d a { flex:1; justify-content:center; } }
     .sxs-summary { margin:0 0 20px; padding:16px 20px; border-radius:16px; background:#F5F6FA; font-size:16px; line-height:1.7; color:#2C3546; }
     .sxs-summary strong { color:#16233F; }
 
@@ -431,7 +445,27 @@ $sxs_is_test = function ($p) { return $p->post_type === 'osc_quiz' || strpos((st
                         $dl_file = get_stylesheet_directory() . '/download2.php';
                         if (!file_exists($dl_file)) $dl_file = get_template_directory() . '/download2.php';
                         if (file_exists($dl_file)) {
-                            include $dl_file;
+                            // download2.php’nin çıktısına dokunmadan: “Teşekkür et”in yanına Forum düğmesi, kutunun altına Soru-Cevap kartı
+                            ob_start(); include $dl_file; $sxs_dl = ob_get_clean();
+                            $sxs_fr = class_exists('SXF') ? '<a class="sxs-forum-b" href="' . esc_url(home_url('/forum/')) . '"><i aria-hidden="true">💬</i><span><b>Forumda konuş</b><small>Meslektaşlarınla paylaş</small></span></a>' : '';
+                            if ($sxs_fr) {
+                                $sxs_n = 0; $sxs_dl = preg_replace('~<(a|button)\b[^>]*>(?:(?!</\1>).)*?te[şs]ekk[üu]r(?:(?!</\1>).)*?</\1>~isu', '$0' . $sxs_fr, $sxs_dl, 1, $sxs_n);
+                                if (!$sxs_n) $sxs_dl .= '<div style="margin-top:12px">' . $sxs_fr . '</div>';
+                            }
+                            echo $sxs_dl;
+                            if (class_exists('OSC_Forum')) {
+                                // başlıktan ders ve sınıfı tahmin et → ilgili soruları göster
+                                $sxs_t = mb_strtolower(strtr(get_the_title(), array('İ' => 'i', 'I' => 'ı')), 'UTF-8'); $sxs_ders = ''; $sxs_sn = preg_match('/(\d{1,2})\s*\.?\s*sınıf/u', $sxs_t, $sxs_m) ? (int) $sxs_m[1] : 0;
+                                foreach (array('Fen Bilimleri' => 'fen', 'Sosyal Bilgiler' => 'sosyal', 'T.C. İnkılap Tarihi' => 'inkılap', 'Türk Dili ve Edebiyatı' => 'edebiyat', 'Matematik' => 'matematik', 'Türkçe' => 'türkçe', 'İngilizce' => 'ingilizce', 'Din Kültürü' => 'din kültürü', 'Hayat Bilgisi' => 'hayat bilgisi', 'Fizik' => 'fizik', 'Kimya' => 'kimya', 'Biyoloji' => 'biyoloji', 'Coğrafya' => 'coğrafya', 'Tarih' => 'tarih', 'Felsefe' => 'felsefe') as $sxs_d => $sxs_k) if (mb_strpos($sxs_t, $sxs_k) !== false) { $sxs_ders = $sxs_d; break; }
+                                if ($sxs_sn < 1 || $sxs_sn > 12) $sxs_sn = 0;
+                                $sxs_mq = array(); if ($sxs_ders) $sxs_mq[] = array('key' => '_sc_ders', 'value' => $sxs_ders);
+                                $sxs_q = new WP_Query(array('post_type' => 'osc_soru', 'post_status' => 'publish', 'posts_per_page' => 3, 'no_found_rows' => true, 'meta_query' => $sxs_sn ? array_merge($sxs_mq, array(array('key' => '_sc_sinif', 'value' => $sxs_sn))) : $sxs_mq));
+                                if ($sxs_sn && count($sxs_q->posts) < 3) { $sxs_ek = new WP_Query(array('post_type' => 'osc_soru', 'post_status' => 'publish', 'posts_per_page' => 3 - count($sxs_q->posts), 'no_found_rows' => true, 'post__not_in' => wp_list_pluck($sxs_q->posts, 'ID') ?: array(0), 'meta_query' => $sxs_mq)); $sxs_q->posts = array_merge($sxs_q->posts, $sxs_ek->posts); }
+                                $sxs_url = add_query_arg(array_filter(array('ders' => $sxs_ders, 'sinif' => $sxs_sn ?: '')), home_url('/soru-cevap/'));
+                                echo '<div class="sxs-sc"><div class="sxs-sc-bas"><i aria-hidden="true">🙋</i><div><b>' . ($sxs_ders ? esc_html($sxs_ders) . ' konusunda takıldığın bir soru mu var?' : 'Takıldığın bir soru mu var?') . '</b><span>Soru-Cevap’ta sor; öğretmenler ve öğrenciler adım adım açıklasın. Üye olmadan da sorabilirsin.</span></div></div>';
+                                if ($sxs_q->posts) { echo '<div class="sxs-sc-l">'; foreach ($sxs_q->posts as $sxs_p) { $sxs_c = (int) get_post_meta($sxs_p->ID, '_sc_cevap', true); echo '<a href="' . esc_url(OSC_Forum::url($sxs_p->ID)) . '"><span>' . esc_html($sxs_p->post_title) . '</span><em>' . ($sxs_c ? $sxs_c . ' cevap' : 'cevap bekliyor') . '</em></a>'; } echo '</div>'; }
+                                echo '<div class="sxs-sc-d"><a class="sxs-sc-sor" href="' . esc_url(home_url('/soru-cevap/sor/')) . '">✍️ Soru sor</a><a class="sxs-sc-tum" href="' . esc_url($sxs_url) . '">' . ($sxs_ders ? esc_html($sxs_ders) . ' sorularını gör' : 'Tüm soruları gör') . ' →</a></div></div>';
+                            }
                         } else {
                             echo '<p style="padding:14px 16px;border-radius:14px;background:#FDF0F4;color:#B92D5F;font-weight:600;">İndirme kutusu yüklenemedi (download2.php bulunamadı).</p>';
                         }
