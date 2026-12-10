@@ -447,7 +447,7 @@ $sxs_is_test = function ($p) { return $p->post_type === 'osc_quiz' || strpos((st
                         if (file_exists($dl_file)) {
                             // download2.php’nin çıktısına dokunmadan: “Teşekkür et”in yanına Forum düğmesi, kutunun altına Soru-Cevap kartı
                             ob_start(); include $dl_file; $sxs_dl = ob_get_clean();
-                            $sxs_fr = class_exists('SXF') ? '<a class="sxs-forum-b" href="' . esc_url(home_url('/forum/')) . '"><i aria-hidden="true">💬</i><span><b>Forumda konuş</b><small>Meslektaşlarınla paylaş</small></span></a>' : '';
+                            $sxs_fr = class_exists('SXF') ? '<a class="sxs-forum-b" href="' . esc_url(home_url('/forum/')) . '"><i aria-hidden="true">💬</i><span><b>Forumda konuş</b><small>Soru sor, fikrini paylaş</small></span></a>' : '';
                             if ($sxs_fr) {
                                 $sxs_n = 0; $sxs_dl = preg_replace('~<(a|button)\b[^>]*>(?:(?!</\1>).)*?te[şs]ekk[üu]r(?:(?!</\1>).)*?</\1>~isu', '$0' . $sxs_fr, $sxs_dl, 1, $sxs_n);
                                 if (!$sxs_n) $sxs_dl .= '<div style="margin-top:12px">' . $sxs_fr . '</div>';
