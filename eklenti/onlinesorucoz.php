@@ -1047,7 +1047,7 @@ if (!class_exists('OnlineSoruCozProV20')) {
                         <div class="osc-header-modern"><div class="osc-badges"><span class="osc-badge info">Liste Modu</span><span class="osc-badge warning"><?php echo count($data); ?> Soru</span></div></div>
                         <?php foreach($data as $i => $q): ?>
                             <div class="osc-list-item" id="osc-list-q-<?php echo $i; ?>">
-                                <div class="osc-q-num">SORU <?php echo $i+1; ?><?php echo class_exists('OSC_IG') ? OSC_IG::dugme("this.closest('.osc-list-item')", (string) ($i + 1), get_the_title($post_id)) : ''; ?></div>
+                                <div class="osc-q-num">SORU <?php echo $i+1; ?><?php echo class_exists('OSC_IG') ? OSC_IG::dugme("this.closest('.osc-list-item')", (string) ($i + 1), get_the_title($post_id)) : ''; ?><?php echo ($i === 0 && class_exists('OSC_Video')) ? OSC_Video::dugme($post_id) : ''; ?></div>
                                 <?php if(!empty($q['paragraph'])): ?><div class="osc-q-paragraph"><?php echo $q['paragraph']; ?></div><?php endif; ?>
                                 <div class="osc-q-root"><?php echo $q['root']; ?></div>
                                 <div class="osc-list-opts">
@@ -1159,7 +1159,7 @@ if (!class_exists('OnlineSoruCozProV20')) {
                                 <div class="osc-ex-ana">
                                     <div class="osc-ex-qbas">
                                         <span class="osc-ex-no">Soru <b id="osc-curr-<?php echo $post_id; ?>">1</b> / <?php echo count($data); ?></span>
-                                        <button type="button" id="osc-flag-<?php echo $post_id; ?>" class="osc-ex-flag" onclick="OSCX[<?php echo $post_id; ?>].flag()"><span class="dashicons dashicons-flag"></span> Sonra döneceğim</button><?php echo class_exists('OSC_IG') ? OSC_IG::dugme("document.getElementById('osc-render-area-" . $post_id . "')", "document.getElementById('osc-curr-" . $post_id . "').innerText", get_the_title($post_id)) : ''; ?>
+                                        <button type="button" id="osc-flag-<?php echo $post_id; ?>" class="osc-ex-flag" onclick="OSCX[<?php echo $post_id; ?>].flag()"><span class="dashicons dashicons-flag"></span> Sonra döneceğim</button><?php echo class_exists('OSC_IG') ? OSC_IG::dugme("document.getElementById('osc-render-area-" . $post_id . "')", "document.getElementById('osc-curr-" . $post_id . "').innerText", get_the_title($post_id)) : ''; ?><?php echo class_exists('OSC_Video') ? OSC_Video::dugme($post_id) : ''; ?>
                                     </div>
                                     <div id="osc-render-area-<?php echo $post_id; ?>" class="osc-question-area"></div>
                                     <div class="osc-ex-nav">
@@ -12530,6 +12530,7 @@ class OSC_IG {
         }
       });
     },
+    _p: { parcala: parcala, diz: diz, yukseklik: yukseklik, satirCiz: satirCiz, yuvarlak: yuvarlak, resimYukle: resimYukle, LOGO: LOGO, FONT: FONT },
     // test ve dışarıdan kullanım için
     _uret: function (kok, o) { var q = soruOku(kok); return resimler(q).then(function () { return uret(q, o || {}); }); },
     _aciklama: function (kok, o) { return aciklama(soruOku(kok), o || {}); }
@@ -12539,4 +12540,400 @@ class OSC_IG {
 JS;
 }
 OSC_IG::kur();
+}
+
+/* =====================================================================
+ * Online testten seslendirmeli YouTube videosu
+ *  - Yöneticiler testin üstünde “🎬 Video” düğmesini görür; video tarayıcıda çizilip kaydedilir
+ *  - Seslendirme: Google Cloud Text-to-Speech ya da Gemini (anahtarlar yönetim panelinden)
+ *  - Üretilen sesler uploads/soruindir-ses/ klasöründe önbelleğe alınır (aynı metin tekrar ücretlendirilmez)
+ * ===================================================================== */
+if (!class_exists('OSC_Video')) {
+class OSC_Video {
+    private static $testler = array();
+    public static function kur() {
+        add_action('admin_menu', function () { add_submenu_page('edit.php?post_type=osc_quiz', 'Video ve seslendirme', '🎬 Video ve seslendirme', 'manage_options', 'osc-video', array('OSC_Video', 'sayfa')); }, 41);
+        add_action('admin_init', array(__CLASS__, 'kaydet'));
+        add_action('wp_ajax_osc_video_ses', array(__CLASS__, 'ajax_ses'));
+        add_action('wp_footer', array(__CLASS__, 'betik'), 51);
+    }
+    public static function ayar() { return wp_parse_args((array) get_option('osc_video', array()), array('saglayici' => '', 'g_anahtar' => '', 'g_ses' => 'tr-TR-Wavenet-E', 'g_hiz' => '1.0', 'm_anahtar' => '', 'm_ortak' => 1, 'm_ses' => 'Kore', 'm_model' => 'gemini-2.5-flash-preview-tts', 'sure' => 10)); }
+    private static function m_anahtar($a) { return $a['m_ortak'] ? trim((string) get_option('osc_gemini_ucretsiz_key')) : $a['m_anahtar']; }
+    public static function ses_hazir() { $a = self::ayar(); return ($a['saglayici'] === 'google' && $a['g_anahtar']) || ($a['saglayici'] === 'gemini' && self::m_anahtar($a)); }
+    /** testin üstündeki düğme (yalnızca yöneticiler) */
+    public static function dugme($post_id) {
+        if (!current_user_can('manage_options')) return '';
+        self::$testler[(int) $post_id] = 1;
+        return '<button type="button" class="osc-ex-flag osc-vid-dugme" style="margin-left:6px" title="Bu testten seslendirmeli YouTube videosu oluştur (yalnızca yöneticiler görür)" onclick="window.OSCVID&&OSCVID.ac(' . (int) $post_id . ')">🎬 Video</button>';
+    }
+    public static function betik() {
+        if (is_admin() || !self::$testler || !current_user_can('manage_options') || !class_exists('OSC_IG')) return;
+        $veri = array();
+        foreach (array_keys(self::$testler) as $id) {
+            $d = get_post_meta($id, '_osc_data', true); if (!is_array($d)) continue; $s = array();
+            foreach ($d as $q) {
+                $tip = isset($q['type']) ? $q['type'] : 'multiple';
+                if ($tip === 'truefalse') $op = array('Doğru', 'Yanlış');
+                elseif ($tip === 'multiple' || $tip === '') $op = array_values(array_filter((array) ($q['options'] ?? array()), function ($x) { return trim(wp_strip_all_tags((string) $x)) !== '' || strpos((string) $x, '<img') !== false; }));
+                else continue;
+                $c = strtoupper(trim((string) ($q['correct'] ?? ''))); $di = strpos('ABCDE', $c);
+                if ($di === false || $di >= count($op) || count($op) < 2) continue;
+                $s[] = array('paragraph' => wp_kses_post((string) ($q['paragraph'] ?? '')), 'root' => wp_kses_post((string) ($q['root'] ?? '')), 'options' => array_map('wp_kses_post', $op), 'd' => $di, 'cozum' => wp_strip_all_tags((string) ($q['cozum'] ?? ($q['explanation'] ?? ''))));
+            }
+            $veri[$id] = array('baslik' => html_entity_decode(get_the_title($id), ENT_QUOTES, 'UTF-8'), 'slug' => get_post_field('post_name', $id), 'url' => get_permalink(get_queried_object_id()) ?: home_url('/'), 'sorular' => $s);
+        }
+        $a = self::ayar(); $ses = self::ses_hazir() ? ($a['saglayici'] === 'google' ? 'Google' : 'Gemini') : '';
+        echo '<script>window.OSCVID_DATA=' . wp_json_encode($veri, JSON_UNESCAPED_UNICODE) . ';window.OSCVID_CFG=' . wp_json_encode(array('ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('osc_video'), 'ses' => $ses, 'sure' => (int) $a['sure'], 'ayar' => admin_url('edit.php?post_type=osc_quiz&page=osc-video'))) . ';' . self::JS . '</script>';
+    }
+    /* ---------------- seslendirme ---------------- */
+    /** metni seslendirir; dosya yolu + adresi ya da WP_Error */
+    public static function seslendir($metin) {
+        $a = self::ayar(); $metin = trim(mb_substr(wp_strip_all_tags((string) $metin), 0, 1500));
+        if ($metin === '') return new WP_Error('ses', 'Metin boş.');
+        if (!self::ses_hazir()) return new WP_Error('ses', 'Seslendirme anahtarı girilmemiş.');
+        $up = wp_upload_dir(); $kl = trailingslashit($up['basedir']) . 'soruindir-ses'; wp_mkdir_p($kl); if (!file_exists($kl . '/index.html')) @file_put_contents($kl . '/index.html', '');
+        $g = $a['saglayici'] === 'google'; $uz = $g ? 'mp3' : 'wav';
+        $ad = md5($a['saglayici'] . '|' . ($g ? $a['g_ses'] . $a['g_hiz'] : $a['m_ses'] . $a['m_model']) . '|' . $metin) . '.' . $uz; $yol = $kl . '/' . $ad; $url = trailingslashit($up['baseurl']) . 'soruindir-ses/' . $ad;
+        if (file_exists($yol) && filesize($yol) > 500) return array($yol, $url);
+        if (mt_rand(1, 20) === 1) foreach ((array) glob($kl . '/*.{mp3,wav}', GLOB_BRACE) as $f) if (filemtime($f) < time() - 60 * DAY_IN_SECONDS) @unlink($f);   // eski dosyalar
+        if ($g) {
+            $r = wp_remote_post('https://texttospeech.googleapis.com/v1/text:synthesize?key=' . rawurlencode($a['g_anahtar']), array('timeout' => 60, 'headers' => array('Content-Type' => 'application/json'), 'body' => wp_json_encode(array(
+                'input' => array('text' => $metin), 'voice' => array('languageCode' => 'tr-TR', 'name' => $a['g_ses']), 'audioConfig' => array('audioEncoding' => 'MP3', 'speakingRate' => (float) $a['g_hiz'], 'sampleRateHertz' => 44100)))));
+            if (is_wp_error($r)) return $r; $kod = (int) wp_remote_retrieve_response_code($r); $j = json_decode(wp_remote_retrieve_body($r), true);
+            if ($kod !== 200 || empty($j['audioContent'])) return new WP_Error('ses', ($kod === 429 ? 'Kota doldu (429). ' : '') . 'Google: ' . (isset($j['error']['message']) ? $j['error']['message'] : 'HTTP ' . $kod));
+            $bin = base64_decode($j['audioContent']);
+        } else {
+            $r = wp_remote_post('https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($a['m_model']) . ':generateContent?key=' . rawurlencode(self::m_anahtar($a)), array('timeout' => 90, 'headers' => array('Content-Type' => 'application/json'), 'body' => wp_json_encode(array(
+                'contents' => array(array('parts' => array(array('text' => "Aşağıdaki metni Türkçe, net, sıcak ve anlaşılır bir öğretmen sesiyle, doğal hızda oku:\n" . $metin)))),
+                'generationConfig' => array('responseModalities' => array('AUDIO'), 'speechConfig' => array('voiceConfig' => array('prebuiltVoiceConfig' => array('voiceName' => $a['m_ses']))))))));
+            if (is_wp_error($r)) return $r; $kod = (int) wp_remote_retrieve_response_code($r); $j = json_decode(wp_remote_retrieve_body($r), true);
+            $veri = isset($j['candidates'][0]['content']['parts'][0]['inlineData']['data']) ? $j['candidates'][0]['content']['parts'][0]['inlineData']['data'] : '';
+            if ($kod !== 200 || $veri === '') return new WP_Error('ses', ($kod === 429 ? 'Kota doldu (429). ' : '') . 'Gemini: ' . (isset($j['error']['message']) ? $j['error']['message'] : 'HTTP ' . $kod));
+            $pcm = base64_decode($veri); $hz = 24000;
+            $mt = (string) ($j['candidates'][0]['content']['parts'][0]['inlineData']['mimeType'] ?? ''); if (preg_match('/rate=(\d+)/', $mt, $m)) $hz = (int) $m[1];
+            $bin = 'RIFF' . pack('V', 36 + strlen($pcm)) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, $hz, $hz * 2, 2, 16) . 'data' . pack('V', strlen($pcm)) . $pcm;
+        }
+        if (!$bin || strlen($bin) < 500 || !@file_put_contents($yol, $bin)) return new WP_Error('ses', 'Ses dosyası kaydedilemedi.');
+        return array($yol, $url);
+    }
+    public static function ajax_ses() {
+        if (!current_user_can('manage_options') || !check_ajax_referer('osc_video', 'nonce', false)) wp_send_json_error('Yetkiniz yok.');
+        @set_time_limit(120); $s = self::seslendir(wp_unslash($_POST['metin'] ?? ''));
+        if (is_wp_error($s)) wp_send_json_error($s->get_error_message()); wp_send_json_success(array('url' => $s[1]));
+    }
+    /* ---------------- ayar sayfası ---------------- */
+    public static function kaydet() {
+        if (empty($_POST['osc_video']) || !current_user_can('manage_options')) return; check_admin_referer('osc_video_ayar');
+        $a = self::ayar(); $git = array('post_type' => 'osc_quiz', 'page' => 'osc-video');
+        $a['saglayici'] = in_array($_POST['saglayici'] ?? '', array('', 'google', 'gemini'), true) ? $_POST['saglayici'] : '';
+        foreach (array('g_anahtar', 'm_anahtar') as $k) if (trim((string) ($_POST[$k] ?? '')) !== '') $a[$k] = sanitize_text_field(wp_unslash($_POST[$k]));
+        $a['g_ses'] = sanitize_text_field(wp_unslash($_POST['g_ses'] ?? 'tr-TR-Wavenet-E')) ?: 'tr-TR-Wavenet-E';
+        $a['g_hiz'] = (string) max(0.7, min(1.3, (float) ($_POST['g_hiz'] ?? 1)));
+        $a['m_ortak'] = empty($_POST['m_ortak']) ? 0 : 1; $a['m_ses'] = sanitize_text_field(wp_unslash($_POST['m_ses'] ?? 'Kore')) ?: 'Kore';
+        $a['m_model'] = sanitize_text_field(wp_unslash($_POST['m_model'] ?? '')) ?: 'gemini-2.5-flash-preview-tts';
+        $a['sure'] = max(5, min(30, (int) ($_POST['sure'] ?? 10)));
+        update_option('osc_video', $a, false); $git['ok'] = 1;
+        if ($_POST['osc_video'] === 'test') { $s = self::seslendir('Merhaba! Soruindir nokta net soru videolarına hoş geldin. İki üzeri eksi üç artı eksi iki kare işleminin sonucu otuz üç bölü sekizdir.'); if (is_wp_error($s)) $git['hata'] = rawurlencode($s->get_error_message()); else $git['dinle'] = rawurlencode($s[1]); }
+        wp_safe_redirect(add_query_arg($git, admin_url('edit.php'))); exit;
+    }
+    public static function sayfa() {
+        $a = self::ayar(); $gk = trim((string) get_option('osc_gemini_ucretsiz_key'));
+        echo '<div class="wrap"><h1>🎬 Video ve seslendirme</h1>';
+        if (isset($_GET['ok']) && empty($_GET['hata'])) echo '<div class="notice notice-success"><p>Kaydedildi.</p></div>';
+        if (!empty($_GET['hata'])) echo '<div class="notice notice-error"><p><b>Seslendirme denemesi başarısız:</b> ' . esc_html(rawurldecode(wp_unslash($_GET['hata']))) . '</p></div>';
+        if (!empty($_GET['dinle'])) echo '<div class="notice notice-success"><p><b>Seslendirme çalışıyor ✓</b> Dinleyin:</p><p><audio controls autoplay src="' . esc_url(rawurldecode(wp_unslash($_GET['dinle']))) . '"></audio></p></div>';
+        echo '<p style="max-width:860px">Online test sayfalarında yöneticiler <b>🎬 Video</b> düğmesini görür. Düğme seçtiğiniz soruları <b>önce soru → geri sayım → doğru cevap</b> düzeninde YouTube (16:9) ya da Shorts (9:16) videosuna çevirir; soruları, şıkları ve doğru cevabı seslendirir. Video bilgisayarınızın tarayıcısında oluşur (Chrome/Edge önerilir), indirip YouTube Studio’ya yüklersiniz. Aynı metnin sesi bir kez üretilip saklanır, tekrar ücretlendirilmez.</p>';
+        echo '<form method="post">'; wp_nonce_field('osc_video_ayar');
+        echo '<table class="form-table"><tr><th>Seslendirme</th><td><select name="saglayici"><option value="">Kapalı (yalnızca efekt sesleri)</option><option value="google"' . selected($a['saglayici'], 'google', false) . '>Google Cloud Text-to-Speech (önerilir)</option><option value="gemini"' . selected($a['saglayici'], 'gemini', false) . '>Gemini seslendirme</option></select></td></tr>';
+        echo '<tr><th>Soru başına süre</th><td><input type="number" name="sure" min="5" max="30" value="' . (int) $a['sure'] . '" style="width:80px"> saniye (geri sayım)</td></tr></table>';
+        // Google
+        echo '<h2>① Google Cloud Text-to-Speech</h2><div style="max-width:860px;background:#fff;border:1px solid #dcdcde;border-radius:10px;padding:14px 18px"><b>Anahtar nasıl alınır?</b><ol style="line-height:1.75;margin:.6em 0 .6em 1.4em">'
+            . '<li><a href="https://console.cloud.google.com/" target="_blank">console.cloud.google.com</a> adresine Google hesabınızla girin; üstten <b>Yeni proje</b> oluşturun (ör. “soruindir”).</li>'
+            . '<li>Sol menü › <b>Faturalandırma</b> › bir ödeme hesabı bağlayın. (Google bunu zorunlu tutar; aşağıdaki aylık ücretsiz kotayı aşmadıkça ücret çıkmaz. İsterseniz <b>Bütçe ve uyarılar</b>dan 1 TL’lik bütçe uyarısı kurun.)</li>'
+            . '<li>Üstteki arama kutusuna <b>Cloud Text-to-Speech API</b> yazın › açılan sayfada <b>Etkinleştir</b>’e basın.</li>'
+            . '<li>Sol menü › <b>API’ler ve Hizmetler › Kimlik bilgileri</b> › <b>Kimlik bilgisi oluştur › API anahtarı</b>. Oluşan anahtarı kopyalayın.</li>'
+            . '<li>Güvenlik için anahtarın yanındaki <b>Anahtarı düzenle</b> › <b>API kısıtlamaları</b> › yalnızca “Cloud Text-to-Speech API” seçin › Kaydet.</li>'
+            . '<li>Anahtarı aşağıya yapıştırın, <b>Kaydet ve sesi dene</b>’ye basın.</li></ol>'
+            . '<p style="margin:.4em 0;color:#50575e">Ücretsiz kota: WaveNet sesleri ayda 4 milyon karakter (3 soruluk bir video yaklaşık 700 karakter). “Chirp3-HD” sesleri daha doğaldır, ayda 1 milyon karakter ücretsizdir.</p>';
+        echo '<table class="form-table"><tr><th>API anahtarı</th><td><input type="password" name="g_anahtar" class="regular-text" autocomplete="off" placeholder="' . ($a['g_anahtar'] ? 'Kayıtlı (değiştirmek için yenisini yazın)' : 'AIza…') . '"></td></tr>';
+        echo '<tr><th>Ses</th><td><input name="g_ses" list="osc-gses" value="' . esc_attr($a['g_ses']) . '" class="regular-text"><datalist id="osc-gses"><option value="tr-TR-Wavenet-E">Erkek (WaveNet E)</option><option value="tr-TR-Wavenet-B">Erkek (WaveNet B)</option><option value="tr-TR-Wavenet-A">Kadın (WaveNet A)</option><option value="tr-TR-Wavenet-C">Kadın (WaveNet C)</option><option value="tr-TR-Wavenet-D">Kadın (WaveNet D)</option><option value="tr-TR-Chirp3-HD-Charon">Erkek, çok doğal (Chirp3-HD)</option><option value="tr-TR-Chirp3-HD-Aoede">Kadın, çok doğal (Chirp3-HD)</option></datalist> Hız <input type="number" name="g_hiz" step="0.05" min="0.7" max="1.3" value="' . esc_attr($a['g_hiz']) . '" style="width:80px"><p class="description">Listeden seçin ya da Google’daki başka bir tr-TR ses adını yazın.</p></td></tr></table></div>';
+        // Gemini
+        echo '<h2>② Gemini seslendirme</h2><div style="max-width:860px;background:#fff;border:1px solid #dcdcde;border-radius:10px;padding:14px 18px"><b>Anahtar nasıl alınır?</b><ol style="line-height:1.75;margin:.6em 0 .6em 1.4em">'
+            . '<li><a href="https://aistudio.google.com/app/apikey" target="_blank">aistudio.google.com/app/apikey</a> adresine Google hesabınızla girin.</li>'
+            . '<li><b>Create API key</b> (API anahtarı oluştur) › bir proje seçin › anahtarı kopyalayın. Kart gerekmez.</li>'
+            . '<li>Soru-Cevap’taki yapay zekâ cevapları için girdiğiniz ücretsiz Gemini anahtarını da kullanabilirsiniz (aşağıdaki kutu).</li>'
+            . '<li>Anahtarı yapıştırın, <b>Kaydet ve sesi dene</b>’ye basın. Ücretsiz kotada dakikada birkaç istek sınırı olabilir; video oluşturulurken kota dolarsa sistem bekleyip devam eder.</li></ol>';
+        echo '<table class="form-table"><tr><th>Anahtar</th><td><label><input type="checkbox" name="m_ortak" value="1"' . checked($a['m_ortak'], 1, false) . '> Yapay zekâ cevaplarındaki ücretsiz Gemini anahtarını kullan ' . ($gk ? '<span style="color:#008a20">(kayıtlı)</span>' : '<span style="color:#b32d2e">(girilmemiş)</span>') . '</label><br><input type="password" name="m_anahtar" class="regular-text" autocomplete="off" placeholder="' . ($a['m_anahtar'] ? 'Ayrı anahtar kayıtlı' : 'Ya da ayrı bir anahtar: AIza…') . '" style="margin-top:6px"></td></tr>';
+        echo '<tr><th>Ses ve model</th><td><input name="m_ses" list="osc-mses" value="' . esc_attr($a['m_ses']) . '" style="width:160px"><datalist id="osc-mses"><option value="Kore">Kore (kadın, net)</option><option value="Charon">Charon (erkek, bilgilendirici)</option><option value="Puck">Puck (erkek, enerjik)</option><option value="Aoede">Aoede (kadın, akıcı)</option><option value="Fenrir">Fenrir (erkek, coşkulu)</option></datalist> <input name="m_model" value="' . esc_attr($a['m_model']) . '" class="regular-text"><p class="description">Model adı zamanla değişebilir; çalışmazsa Google AI Studio’daki güncel “TTS” model adını yazın.</p></td></tr></table></div>';
+        echo '<p style="margin-top:16px"><button class="button button-primary" name="osc_video" value="kaydet">Kaydet</button> <button class="button" name="osc_video" value="test">Kaydet ve sesi dene</button></p></form>';
+        echo '<h2>YouTube’a yükleme</h2><ol style="max-width:860px;line-height:1.7;margin-left:1.4em"><li>Bir online test sayfasını açın › sorunun üstündeki <b>🎬 Video</b> düğmesine basın.</li><li>Soruları ve biçimi seçin › <b>Videoyu oluştur</b>. Kayıt bitene kadar sekmeyi açık tutun.</li><li><b>Videoyu indir</b> › <a href="https://studio.youtube.com" target="_blank">YouTube Studio</a> › Oluştur › Video yükle. Hazır başlık ve açıklamayı “Kopyala” ile yapıştırın.</li></ol></div>';
+    }
+    const JS = <<<'JS'
+/* Online testten seslendirmeli soru-cevap videosu (yalnızca yöneticiler). Video tarayıcıda çizilir ve kaydedilir. */
+(function () {
+  if (window.OSCVID || !window.OSCIG || !OSCIG._p) return;
+  var P = OSCIG._p, C = window.OSCVID_CFG || {}, FONT = P.FONT, MAVI = '#2B4BAB', KIRMIZI = '#A60000', MUREK = '#13304F', GRI = '#5B7189', YESIL = '#22A06B';
+  var HARF = 'ABCDE';
+
+  /* ---------- matematiği okunuşa çevir ---------- */
+  var UST = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-', '⁺': '+', 'ⁿ': 'n' };
+  function okunus(t) {
+    t = String(t || '').replace(/\s+/g, ' ').trim();
+    t = t.replace(/([0-9a-zA-ZçğıöşüÇĞİÖŞÜ)\]])\s*([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ]+)/g, function (m, a, u) {
+      var s = u.split('').map(function (c) { return UST[c]; }).join('');
+      return a + ' üzeri ' + s.replace(/^-/, 'eksi ').replace(/^\+/, 'artı ');
+    });
+    t = t.replace(/√\s*\(?([0-9]+)\)?/g, 'karekök $1').replace(/(\d)\s*\/\s*(\d)/g, '$1 bölü $2')
+         .replace(/\s*×\s*/g, ' çarpı ').replace(/\s*÷\s*/g, ' bölü ').replace(/\s*=\s*/g, ' eşittir ').replace(/%\s*(\d+)/g, 'yüzde $1')
+         .replace(/(^|[\s(])[−-]\s*(?=[0-9(])/g, '$1eksi ').replace(/\s[−-]\s/g, ' eksi ').replace(/\s\+\s/g, ' artı ')
+         .replace(/[→⇒]/g, ', ').replace(/\s*≤\s*/g, ' küçük eşit ').replace(/\s*≥\s*/g, ' büyük eşit ').replace(/\s*<\s*/g, ' küçüktür ').replace(/\s*>\s*/g, ' büyüktür ')
+         .replace(/[_*#]/g, ' ');
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  function duz(html) { var d = document.createElement('div'); d.innerHTML = String(html || ''); d.querySelectorAll('sup').forEach(function (s) { s.textContent = s.textContent.split('').map(function (c) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'['0123456789'.indexOf(c)] || (c === '-' || c === '−' ? '⁻' : c); }).join(''); }); return (d.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function parcalaHtml(html) {
+    var d = document.createElement('div'); d.style.cssText = 'position:fixed;left:-9999px;top:0;width:900px'; d.innerHTML = String(html || ''); document.body.appendChild(d);
+    var p = P.parcala(d); d.remove(); return p;
+  }
+
+  /* ---------- seslendirme (sunucu: Google Cloud ya da Gemini; dosyalar önbelleğe alınır) ---------- */
+  var actx;
+  function ses(metin, ilerle) {
+    var dene = 0;
+    function iste() {
+      var fd = new FormData(); fd.append('action', 'osc_video_ses'); fd.append('nonce', C.nonce); fd.append('metin', metin);
+      return fetch(C.ajax, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j && j.success) return fetch(j.data.url).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return actx.decodeAudioData(b); });
+        var m = (j && j.data) || 'Seslendirme yapılamadı.';
+        if (/kota|429|limit|quota/i.test(m) && dene < 6) { dene++; ilerle && ilerle('Seslendirme kotası doldu, ' + (15 * dene) + ' sn bekleniyor…'); return new Promise(function (ok) { setTimeout(ok, 15000 * dene); }).then(iste); }
+        throw new Error(m);
+      });
+    }
+    return iste();
+  }
+
+  /* ---------- sahne planı ---------- */
+  function plan(V, sesler) {
+    var s = [], t = 0, d = function (i) { return sesler[i] ? sesler[i].duration : 0; };
+    s.push({ tip: 'giris', b: t, son: t += Math.max(4, d(0) + 0.8), ses: 0 });
+    V.sorular.forEach(function (q, i) {
+      var oku = d(1 + i * 2), s1 = { tip: 'soru', i: i, b: t, okuma: oku + 0.4, ses: 1 + i * 2 };
+      t += s1.okuma + V.sure; s1.son = t; s.push(s1);
+      s.push({ tip: 'cevap', i: i, b: t, son: t += Math.max(4.5, d(2 + i * 2) + 1), ses: 2 + i * 2 });
+    });
+    var so = 1 + V.sorular.length * 2; s.push({ tip: 'son', b: t, son: t += Math.max(5, d(so) + 1), ses: so });
+    return { sahne: s, sure: t };
+  }
+  function metinler(V) {
+    var l = [V.baslik + '. ' + V.sorular.length + ' soru var, her biri için ' + V.sure + ' saniyen var. Hazırsan başlıyoruz!'];
+    V.sorular.forEach(function (q, i) {
+      var o = (i + 1) + '. soru. ' + (q.parD ? q.parD + ' ' : '') + q.kokD + ' ';
+      o += q.secD.map(function (x, j) { return HARF[j] + ' şıkkı: ' + x + '.'; }).join(' ');
+      l.push(okunus(o + ' Süren başladı!'));
+      l.push(okunus('Doğru cevap ' + HARF[q.d] + ' şıkkı: ' + q.secD[q.d] + '. ' + (q.cozD || '')));
+    });
+    l.push('Kaç doğru yaptın? Cevabını yorumlara yaz. Testin tamamını soruindir nokta net sitesinde ücretsiz çözebilirsin. Abone olmayı unutma!');
+    return l;
+  }
+
+  /* ---------- çizim ---------- */
+  function arka(ctx, W, H) {
+    var g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#EAF1FF'); g.addColorStop(.5, '#F7FAFF'); g.addColorStop(1, '#FFF1F3');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(43,75,171,.07)'; ctx.beginPath(); ctx.arc(W - 60, 40, Math.min(W, H) * .42, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(166,0,0,.05)'; ctx.beginPath(); ctx.arc(40, H - 40, Math.min(W, H) * .38, 0, 7); ctx.fill();
+  }
+  function logo(ctx, x, y, h) { if (P.LOGO.naturalWidth) ctx.drawImage(P.LOGO, x, y, h * P.LOGO.naturalWidth / P.LOGO.naturalHeight, h); }
+  function ortaYazi(ctx, t, x, y, f, w, renk, maxW) {
+    ctx.font = w + ' ' + f + 'px ' + FONT; ctx.fillStyle = renk; ctx.textAlign = 'center';
+    var kel = t.split(' '), sat = [], c = '';
+    kel.forEach(function (k) { var d = c ? c + ' ' + k : k; if (ctx.measureText(d).width > maxW && c) { sat.push(c); c = k; } else c = d; }); if (c) sat.push(c);
+    sat.forEach(function (s, i) { ctx.fillText(s, x, y + i * f * 1.18); }); ctx.textAlign = 'left'; return sat.length * f * 1.18;
+  }
+  function ust(ctx, W, V, i, cevap, dik) {
+    var m = dik ? 60 : 90; logo(ctx, m, dik ? 70 : 50, dik ? 70 : 74);
+    // ilerleme noktaları
+    var n = V.sorular.length, top = n * 16 + (n - 1) * 12 + 28, x = dik ? W - m - top : W / 2 - top / 2, y = dik ? 105 : 87;
+    for (var j = 0; j < n; j++) { var w = j === i ? 44 : 16; ctx.fillStyle = j < i || (j === i && cevap) ? YESIL : (j === i ? MAVI : '#D6E2F5'); P.yuvarlak(ctx, x, y - 8, w, 16, 8); ctx.fill(); x += w + 12; }
+    if (!dik) { ctx.font = '700 28px ' + FONT; var et = V.baslik, ew = Math.min(ctx.measureText(et).width + 52, 620); while (ctx.measureText(et).width > 568 && et.length > 5) et = et.slice(0, -2); if (et !== V.baslik) et += '…'; P.yuvarlak(ctx, W - m - ew, 54, ew, 64, 32); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#D6E2F5'; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = MAVI; ctx.fillText(et, W - m - ew + 26, 96); }
+  }
+  // soru kartı yerleşimi (yazı boyunu sığdırır)
+  function yerlesim(ctx, q, kw, kh, dik) {
+    for (var f = dik ? 56 : 54; f >= 24; f -= 2) {
+      var par = q.par && q.par.length ? P.diz(ctx, q.par, kw - 70, f * .78, kh * .3) : null, kok = P.diz(ctx, q.kok, kw - (dik ? 0 : 230), f, kh * .35);
+      var kol = dik || q.sec.length < 3 ? 1 : 2, sw = (kw - (kol - 1) * 22) / kol - 120, sec = q.sec.map(function (s) { return P.diz(ctx, s, sw, f * .86, kh * .2); });
+      var sh = sec.map(function (l) { return Math.max(P.yukseklik(l), f * 1.5) + 40; }), satir = [];
+      for (var i = 0; i < sh.length; i += kol) satir.push(Math.max.apply(null, sh.slice(i, i + kol)));
+      var secH = satir.reduce(function (a, b) { return a + b + 20; }, 0);
+      var top = (par ? P.yukseklik(par) + 60 : 0) + P.yukseklik(kok) + 40 + secH;
+      if (top <= kh || f === 24) return { f: f, par: par, kok: kok, sec: sec, kol: kol, satir: satir, sw: sw, top: top };
+    }
+  }
+  function soruCiz(ctx, W, H, V, q, i, durum) {
+    var dik = H > W, m = dik ? 50 : 90, ky = dik ? 220 : 170, kh = H - ky - (dik ? 330 : 150), kw = W - m * 2, ic = dik ? 44 : 60;
+    arka(ctx, W, H); ust(ctx, W, V, i, durum.cevap, dik);
+    ctx.save(); ctx.shadowColor = 'rgba(19,48,79,.18)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 18; P.yuvarlak(ctx, m, ky, kw, kh, 40); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore();
+    var L = q._l || (q._l = {}), k = W + 'x' + H; if (!L[k]) L[k] = yerlesim(ctx, q, kw - ic * 2, kh - ic * 2 - (dik ? 190 : 0), dik); var y = yerlesim, Y = L[k];
+    var x = m + ic, yy = ky + ic + (dik ? 190 : 0);
+    if (Y.par) { var ph = P.yukseklik(Y.par) + 40; P.yuvarlak(ctx, x, yy, kw - ic * 2, ph, 20); ctx.fillStyle = '#F3F7FD'; ctx.fill(); ctx.fillStyle = MAVI; ctx.fillRect(x, yy + 14, 8, ph - 28); P.satirCiz(ctx, Y.par, x + 34, yy + 18, Y.f * .78, '#2A4058'); yy += ph + 20; }
+    ctx.save(); P.satirCiz(ctx, Y.kok, x, yy, Y.f, MUREK); ctx.restore(); yy += P.yukseklik(Y.kok) + 40;
+    // şıklar kartın altına yaslanır
+    var secTop = Y.satir.reduce(function (a, b) { return a + b + 20; }, 0) - 20; yy = Math.max(yy, ky + kh - ic - secTop);
+    var sw = (kw - ic * 2 - (Y.kol - 1) * 22) / Y.kol;
+    q.sec.forEach(function (s, j) {
+      var r = Math.floor(j / Y.kol), c = j % Y.kol, sy = yy + Y.satir.slice(0, r).reduce(function (a, b) { return a + b + 20; }, 0), sx = x + c * (sw + 22), h = Y.satir[r];
+      var dogru = durum.cevap && j === q.d, sonuk = durum.cevap && j !== q.d;
+      ctx.globalAlpha = sonuk ? .35 : 1;
+      if (dogru) { ctx.save(); ctx.shadowColor = 'rgba(34,160,107,.35)'; ctx.shadowBlur = 30; }
+      P.yuvarlak(ctx, sx, sy, sw, h, 24); ctx.fillStyle = dogru ? '#E9F8F0' : '#FAFCFF'; ctx.fill(); if (dogru) ctx.restore(); ctx.lineWidth = 3; ctx.strokeStyle = dogru ? YESIL : '#DCE6F3'; ctx.stroke();
+      var rr = Y.f * .78, cx = sx + 24 + rr, cy = sy + h / 2; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, 7); ctx.fillStyle = dogru ? YESIL : '#EAF0FB'; ctx.fill(); ctx.strokeStyle = dogru ? YESIL : MAVI; ctx.stroke();
+      ctx.font = '800 ' + Y.f * .8 + 'px ' + FONT; ctx.fillStyle = dogru ? '#fff' : MAVI; ctx.textAlign = 'center'; ctx.fillText(HARF[j], cx, cy + Y.f * .28); ctx.textAlign = 'left';
+      P.satirCiz(ctx, Y.sec[j], cx + rr + 22, cy - P.yukseklik(Y.sec[j]) / 2 - Y.f * .1, Y.f * .86, MUREK);
+      if (dogru) { ctx.font = '800 ' + Y.f * 1.1 + 'px ' + FONT; ctx.fillStyle = YESIL; ctx.textAlign = 'right'; ctx.fillText('✓', sx + sw - 26, cy + Y.f * .38); ctx.textAlign = 'left'; }
+      ctx.globalAlpha = 1;
+    });
+    // sayaç
+    if (!durum.cevap) {
+      var R = dik ? 74 : 72, cxs = dik ? W / 2 : m + kw - ic - R, cys = dik ? ky + ic + R : ky + ic + R - 6, kal = durum.kalan, oran = kal / V.sure, renk = kal <= 3 && durum.basladi ? '#EF4444' : MAVI;
+      ctx.lineWidth = 16; ctx.strokeStyle = '#EEF2F8'; ctx.beginPath(); ctx.arc(cxs, cys, R, 0, 7); ctx.stroke();
+      ctx.strokeStyle = renk; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(cxs, cys, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * oran); ctx.stroke(); ctx.lineCap = 'butt';
+      ctx.font = '800 60px ' + FONT; ctx.fillStyle = renk; ctx.textAlign = 'center'; ctx.fillText(durum.basladi ? Math.ceil(kal) : V.sure, cxs, cys + 21); ctx.textAlign = 'left';
+      ctx.font = '700 ' + (dik ? 38 : 34) + 'px ' + FONT; ctx.fillStyle = '#46607A'; ctx.textAlign = 'center';
+      ctx.fillText(durum.basladi ? 'Düşün, cevabını yorumlara yaz! · soruindir.net' : 'Soruyu dinle…', W / 2, H - (dik ? 180 : 52)); ctx.textAlign = 'left';
+    } else {
+      var cy2 = H - (dik ? 300 : 120), ch = dik ? 230 : 92; P.yuvarlak(ctx, m, cy2, kw, ch, 24); ctx.fillStyle = MUREK; ctx.fill();
+      ctx.font = '800 30px ' + FONT; var et = 'Doğru cevap: ' + HARF[q.d], ew = ctx.measureText(et).width + 36; P.yuvarlak(ctx, m + 26, cy2 + 22, ew, 48, 14); ctx.fillStyle = YESIL; ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(et, m + 44, cy2 + 57);
+      if (q.cozD) { ctx.font = '600 30px ' + FONT; ctx.fillStyle = '#fff'; var cz = q.cozD, mx = dik ? kw - 52 : kw - ew - 100; if (dik) ortaYazi(ctx, cz, W / 2, cy2 + 120, 30, '600', '#fff', mx); else { while (ctx.measureText(cz).width > mx && cz.length > 10) cz = cz.slice(0, -2); ctx.fillText(cz + (cz !== q.cozD ? '…' : ''), m + ew + 60, cy2 + 57); } }
+    }
+  }
+  function girisCiz(ctx, W, H, V) {
+    arka(ctx, W, H); var dik = H > W, cx = W / 2, y = H * (dik ? .28 : .2);
+    var lh = dik ? 110 : 96, lw = lh * (P.LOGO.naturalWidth || 4) / (P.LOGO.naturalHeight || 1); logo(ctx, cx - lw / 2, y, lh); y += lh + 90;
+    ctx.font = '700 30px ' + FONT; ctx.fillStyle = KIRMIZI; ctx.textAlign = 'center'; ctx.fillText('KENDİNİ DENE', cx, y); y += 110;
+    y += ortaYazi(ctx, V.baslik, cx, y, dik ? 84 : 88, '800', MUREK, W - 200);
+    ctx.font = '600 36px ' + FONT; ctx.fillStyle = GRI; ctx.textAlign = 'center'; ctx.fillText(V.sorular.length + ' soru · her soru için ' + V.sure + ' saniye', cx, y + 30);
+    ctx.font = '800 40px ' + FONT; var t = 'Hazır mısın? 🚀', w = ctx.measureText(t).width + 110; P.yuvarlak(ctx, cx - w / 2, y + 90, w, 92, 46); ctx.fillStyle = MAVI; ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(t, cx, y + 151); ctx.textAlign = 'left';
+  }
+  function sonCiz(ctx, W, H) {
+    arka(ctx, W, H); var dik = H > W, cx = W / 2, y = H * (dik ? .27 : .18), lh = dik ? 150 : 140, lw = lh * (P.LOGO.naturalWidth || 4) / (P.LOGO.naturalHeight || 1);
+    logo(ctx, cx - lw / 2, y, lh); y += lh + 110;
+    y += ortaYazi(ctx, 'Kaç doğru yaptın? Yorumlara yaz 👇', cx, y, dik ? 72 : 76, '800', MUREK, W - 240) + 20;
+    ctx.font = '600 38px ' + FONT; ctx.fillStyle = GRI; ctx.textAlign = 'center'; ctx.fillText('Testin tamamını ücretsiz çöz: soruindir.net', cx, y); y += 70;
+    ctx.font = '800 38px ' + FONT; var a = '▶ Abone ol', b = '🔔 Bildirimleri aç', aw = ctx.measureText(a).width + 90, bw = ctx.measureText(b).width + 90, gx = cx - (aw + bw + 24) / 2;
+    P.yuvarlak(ctx, gx, y, aw, 88, 44); ctx.fillStyle = '#E62117'; ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(a, gx + aw / 2, y + 58);
+    P.yuvarlak(ctx, gx + aw + 24, y, bw, 88, 44); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#D6E2F5'; ctx.lineWidth = 3; ctx.stroke(); ctx.fillStyle = MUREK; ctx.fillText(b, gx + aw + 24 + bw / 2, y + 58); ctx.textAlign = 'left';
+  }
+  function kare(ctx, W, H, V, PL, t) {
+    var s = PL.sahne.filter(function (x) { return t >= x.b && t < x.son; })[0] || PL.sahne[PL.sahne.length - 1];
+    if (s.tip === 'giris') girisCiz(ctx, W, H, V);
+    else if (s.tip === 'son') sonCiz(ctx, W, H);
+    else { var q = V.sorular[s.i], gec = t - s.b; soruCiz(ctx, W, H, V, q, s.i, s.tip === 'cevap' ? { cevap: true } : { cevap: false, basladi: gec >= s.okuma, kalan: Math.max(0, V.sure - Math.max(0, gec - s.okuma)) }); }
+    // geçişlerde kısa kararma
+    var kenar = Math.min(t - s.b, s.son - t); if (kenar < .18) { ctx.fillStyle = 'rgba(255,255,255,' + (1 - kenar / .18) * .7 + ')'; ctx.fillRect(0, 0, W, H); }
+  }
+
+  /* ---------- efektler ---------- */
+  function bip(dest, z, f, d, v) { var o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(v, z); g.gain.exponentialRampToValueAtTime(.0001, z + d); o.connect(g); g.connect(dest); o.start(z); o.stop(z + d + .02); }
+  function efektler(dest, z0, V, PL) {
+    PL.sahne.forEach(function (s) {
+      if (s.tip === 'giris') { bip(dest, z0 + .2, 523, .5, .12); bip(dest, z0 + .4, 659, .5, .12); bip(dest, z0 + .6, 784, .8, .12); }
+      if (s.tip === 'soru') for (var k = 0; k < V.sure; k++) { var kal = V.sure - k; bip(dest, z0 + s.b + s.okuma + k, kal <= 3 ? 1500 : 1000, .06, kal <= 3 ? .12 : .06); }
+      if (s.tip === 'cevap') { bip(dest, z0 + s.b, 784, .9, .16); bip(dest, z0 + s.b + .12, 1047, 1, .14); bip(dest, z0 + s.b + .24, 1319, 1.2, .1); }
+    });
+  }
+
+  /* ---------- pencere ---------- */
+  function stil() {
+    if (document.getElementById('oscvid-st')) return; var st = document.createElement('style'); st.id = 'oscvid-st';
+    st.textContent = '.oscv-ort{position:fixed;inset:0;background:rgba(10,20,40,.62);z-index:999999;display:flex;align-items:center;justify-content:center;padding:14px;font-family:' + FONT + '}'
+      + '.oscv{background:#fff;border-radius:22px;max-width:1060px;width:100%;max-height:96vh;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;padding:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.5)}'
+      + '.oscv [hidden]{display:none!important}.oscv canvas,.oscv video{width:100%;border-radius:14px;border:1px solid #E3EBF3;background:#F3F6FB;display:block}.oscv h3{margin:0 0 6px!important;font-size:20px;color:#13304F}.oscv p{margin:0 0 10px!important;font-size:13.5px;color:#5B7189;line-height:1.5}'
+      + '.oscv label{display:block;font-size:13.5px;font-weight:700;color:#26405D;margin:0 0 10px}.oscv select,.oscv input[type=number]{width:100%;padding:9px 10px;border:1px solid #DCE6F0;border-radius:10px;font:inherit;margin-top:4px}'
+      + '.oscv-q{max-height:180px;overflow:auto;border:1px solid #E3EBF3;border-radius:12px;padding:6px 10px;margin:0 0 10px}.oscv-q label{font-weight:500;display:flex;gap:8px;margin:6px 0;font-size:13px}'
+      + '.oscv-b{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;border-radius:12px;padding:13px;margin:0 0 8px;font:700 15px ' + FONT + ';cursor:pointer;background:#EEF3FB;color:#13304F}.oscv-b.ana{background:linear-gradient(135deg,#E62117,#B91C1C);color:#fff}.oscv-b:disabled{opacity:.55;cursor:wait}'
+      + '.oscv-durum{font-size:13.5px;font-weight:600;color:#46607A;min-height:20px;margin:6px 0}.oscv-bar{height:8px;border-radius:99px;background:#EEF2F8;overflow:hidden;margin:4px 0 10px}.oscv-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2B4BAB,#E62117)}'
+      + '.oscv textarea{width:100%;box-sizing:border-box;min-height:110px;border:1px solid #DCE6F0;border-radius:12px;padding:10px;font:12.5px/1.5 ' + FONT + '}.oscv-x{float:right;border:0;background:none;font-size:26px;cursor:pointer;color:#5B7189}'
+      + '@media(max-width:820px){.oscv{grid-template-columns:1fr}}';
+    document.head.appendChild(st);
+  }
+  function veriHazirla(id) {
+    var D = (window.OSCVID_DATA || {})[id]; if (!D) return null;
+    return { baslik: D.baslik, sorular: D.sorular.map(function (q) {
+      return { par: q.paragraph ? parcalaHtml(q.paragraph) : null, kok: parcalaHtml(q.root).map(function (x) { if (x.t !== undefined) x.b = true; return x; }), sec: q.options.map(parcalaHtml), d: q.d, parD: duz(q.paragraph), kokD: duz(q.root), secD: q.options.map(duz), cozD: duz(q.cozum || '') };
+    }) };
+  }
+  function resimlerYukle(V) {
+    var l = []; V.sorular.forEach(function (q) { [q.par, q.kok].concat(q.sec).forEach(function (ps) { (ps || []).forEach(function (p) { if (p.img) l.push(p); }); }); });
+    return Promise.all(l.map(function (p) { return P.resimYukle(p.img).then(function (i) { p.el = i; }); })).then(function () { return document.fonts && document.fonts.ready; });
+  }
+
+  window.OSCVID = {
+    ac: function (id) {
+      var D = (window.OSCVID_DATA || {})[id]; if (!D || !D.sorular.length) { alert('Bu testte videoya uygun (çoktan seçmeli) soru yok.'); return; }
+      stil(); var ort = document.createElement('div'); ort.className = 'oscv-ort';
+      ort.innerHTML = '<div class="oscv"><div><canvas width="1920" height="1080"></canvas><video controls playsinline hidden></video></div><div><button class="oscv-x" aria-label="Kapat">×</button><h3>🎬 YouTube videosu</h3>'
+        + '<p>Önce soru, geri sayım, sonra doğru cevap. ' + (C.ses ? 'Sorular ve cevaplar seslendirilir (' + C.ses + ').' : 'Seslendirme kapalı: <a href="' + C.ayar + '" target="_blank">anahtar ekleyin</a>.') + '</p>'
+        + '<label>Biçim<select data-v="bicim"><option value="y">YouTube 16:9 (1920×1080)</option><option value="s">YouTube Shorts 9:16 (1080×1920)</option></select></label>'
+        + '<label>Soru başına süre (sn)<input type="number" data-v="sure" min="5" max="30" value="' + (C.sure || 10) + '"></label>'
+        + '<div class="oscv-q">' + D.sorular.map(function (q, i) { return '<label><input type="checkbox" data-q="' + i + '"' + (i < 3 ? ' checked' : '') + '> ' + (i + 1) + '. ' + duz(q.root).slice(0, 80) + '</label>'; }).join('') + '</div>'
+        + (C.ses ? '<label style="font-weight:500"><input type="checkbox" data-v="seslendir" checked> Soruları ve cevapları seslendir</label>' : '')
+        + '<button class="oscv-b ana" data-i="olustur">🎬 Videoyu oluştur</button><div class="oscv-bar"><i></i></div><div class="oscv-durum"></div>'
+        + '<a class="oscv-b" data-i="indir" hidden>⬇️ Videoyu indir</a><textarea data-v="aciklama" hidden></textarea><button class="oscv-b" data-i="kopya" hidden>📋 Başlık ve açıklamayı kopyala</button>'
+        + '<p style="margin-top:8px!important;font-size:12px">Video bu tarayıcıda gerçek zamanlı kaydedilir; kayıt bitene kadar bu sekmeyi açık ve önde tutun.</p></div></div>';
+      document.body.appendChild(ort);
+      var $ = function (s) { return ort.querySelector(s); }, cv = $('canvas'), ctx = cv.getContext('2d'), dur = function (t) { $('.oscv-durum').textContent = t; }, bar = function (o) { $('.oscv-bar i').style.width = Math.round(o * 100) + '%'; };
+      function V0() {
+        var sec = [].slice.call(ort.querySelectorAll('[data-q]:checked')).map(function (c) { return +c.dataset.q; });
+        var V = veriHazirla(id); V.sorular = sec.map(function (i) { return V.sorular[i]; }); V.sure = Math.max(5, Math.min(30, +$('[data-v=sure]').value || 10)); return V;
+      }
+      function onizle() { var V = V0(); if (!V.sorular.length) return; var s = $('[data-v=bicim]').value === 's'; cv.width = s ? 1080 : 1920; cv.height = s ? 1920 : 1080; cv.style.maxHeight = s ? '70vh' : ''; cv.style.width = s ? 'auto' : '100%';
+        resimlerYukle(V).then(function () { soruCiz(ctx, cv.width, cv.height, V, V.sorular[0], 0, { cevap: false, basladi: true, kalan: V.sure * .6 }); }); }
+      onizle(); ort.addEventListener('change', function (e) { if (e.target.matches('[data-q],[data-v=bicim],[data-v=sure]')) onizle(); });
+      ort.addEventListener('click', function (e) {
+        if (e.target === ort || e.target.classList.contains('oscv-x')) { ort.remove(); return; }
+        var b = e.target.closest('[data-i]'); if (!b) return;
+        if (b.dataset.i === 'kopya') { var ta = $('[data-v=aciklama]'); navigator.clipboard && navigator.clipboard.writeText(ta.value); dur('Kopyalandı.'); return; }
+        if (b.dataset.i !== 'olustur') return;
+        var V = V0(); if (!V.sorular.length) { dur('En az bir soru seçin.'); return; }
+        b.disabled = true; $('video').hidden = true; cv.hidden = false; $('[data-i=indir]').hidden = true;
+        actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume();
+        var seslendir = C.ses && $('[data-v=seslendir]') && $('[data-v=seslendir]').checked, M = metinler(V), sesler = [];
+        resimlerYukle(V).then(function () {
+          if (!seslendir) return;
+          var zincir = Promise.resolve();
+          M.forEach(function (m, i) { zincir = zincir.then(function () { dur('Seslendiriliyor: ' + (i + 1) + '/' + M.length); bar(i / M.length * .3); return ses(m, dur).then(function (a) { sesler[i] = a; }); }); });
+          return zincir;
+        }).then(function () {
+          var PL = plan(V, sesler), dest = actx.createMediaStreamDestination(), z0 = actx.currentTime + .4;
+          var akis = cv.captureStream(30); dest.stream.getAudioTracks().forEach(function (t) { akis.addTrack(t); });
+          var tipler = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'], tip = tipler.filter(function (t) { return window.MediaRecorder && MediaRecorder.isTypeSupported(t); })[0];
+          if (!tip) throw new Error('Bu tarayıcı video kaydını desteklemiyor. Bilgisayarda Chrome ya da Edge kullanın.');
+          var rec = new MediaRecorder(akis, { mimeType: tip, videoBitsPerSecond: 8000000, audioBitsPerSecond: 160000 }), parca = [];
+          rec.ondataavailable = function (ev) { if (ev.data.size) parca.push(ev.data); };
+          PL.sahne.forEach(function (s) { var a = sesler[s.ses]; if (!a) return; var src = actx.createBufferSource(); src.buffer = a; src.connect(dest); src.start(z0 + s.b + (s.tip === 'giris' ? .3 : .15)); });
+          efektler(dest, z0, V, PL);
+          return new Promise(function (ok) {
+            rec.onstop = function () { ok(new Blob(parca, { type: tip.split(';')[0] })); };
+            kare(ctx, cv.width, cv.height, V, PL, 0); rec.start(1000); dur('Kaydediliyor… (' + Math.ceil(PL.sure) + ' sn)');
+            (function dongu() {
+              var t = actx.currentTime - z0; kare(ctx, cv.width, cv.height, V, PL, Math.max(0, t)); bar(.3 + .7 * Math.min(1, t / PL.sure));
+              if (t < PL.sure + .3) { setTimeout(dongu, 1000 / 30); } else rec.stop();
+            })();
+          });
+        }).then(function (blob) {
+          var u = URL.createObjectURL(blob), uz = blob.type.indexOf('mp4') > -1 ? 'mp4' : 'webm', v = $('video'); v.src = u; v.hidden = false; cv.hidden = true;
+          var a = $('[data-i=indir]'); a.href = u; a.download = 'soruindir-' + (D.slug || 'test') + '.' + uz; a.hidden = false;
+          var ta = $('[data-v=aciklama]'); ta.hidden = false; $('[data-i=kopya]').hidden = false;
+          ta.value = D.baslik + ' | ' + V.sorular.length + ' Soruluk Test (Cevaplı)\n\n' + D.baslik + ' konusunda kendini dene! Her soru için ' + V.sure + ' saniyen var; cevabını yorumlara yaz.\n\nTestin tamamını ücretsiz çöz: ' + (D.url || 'https://soruindir.net') + '\n\n#soruindir #test #' + D.baslik.toLocaleLowerCase('tr-TR').replace(/[^a-zçğıöşü0-9]+/g, ' ').trim().split(' ').slice(0, 4).join(' #');
+          dur('Hazır ✓ ' + uz.toUpperCase() + ' · ' + Math.round(blob.size / 1048576 * 10) / 10 + ' MB. YouTube Studio › Oluştur › Video yükle.'); bar(1); b.disabled = false;
+        }).catch(function (er) { dur('Hata: ' + (er && er.message ? er.message : er)); b.disabled = false; });
+      });
+    },
+    _okunus: okunus, _plan: plan, _metinler: metinler, _kare: kare, _veri: veriHazirla, _resim: resimlerYukle
+  };
+})();
+
+JS;
+}
+OSC_Video::kur();
 }

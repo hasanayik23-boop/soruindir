@@ -276,6 +276,7 @@
         }
       });
     },
+    _p: { parcala: parcala, diz: diz, yukseklik: yukseklik, satirCiz: satirCiz, yuvarlak: yuvarlak, resimYukle: resimYukle, LOGO: LOGO, FONT: FONT },
     // test ve dışarıdan kullanım için
     _uret: function (kok, o) { var q = soruOku(kok); return resimler(q).then(function () { return uret(q, o || {}); }); },
     _aciklama: function (kok, o) { return aciklama(soruOku(kok), o || {}); }
