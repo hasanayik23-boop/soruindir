@@ -26,19 +26,34 @@
   }
 
   /* ---------- seslendirme (sunucu: Google Cloud ya da Gemini; dosyalar önbelleğe alınır) ---------- */
-  var actx;
+  var actx, HAZIR = {};
+  function bekle(sn, ilerle, on) { return new Promise(function (ok) { var k = sn; (function t() { if (k <= 0) return ok(); ilerle && ilerle(on + k + ' sn…'); k--; setTimeout(t, 1000); })(); }); }
+  /** tek metni seslendir (aynı metin için tek istek; sunucu da dosyayı saklar) */
   function ses(metin, ilerle) {
+    if (HAZIR[metin]) return HAZIR[metin];
     var dene = 0;
     function iste() {
       var fd = new FormData(); fd.append('action', 'osc_video_ses'); fd.append('nonce', C.nonce); fd.append('metin', metin);
       return fetch(C.ajax, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
         if (j && j.success) return fetch(j.data.url).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return actx.decodeAudioData(b); });
-        var m = (j && j.data) || 'Seslendirme yapılamadı.';
-        if (/kota doldu|429/i.test(m) && !/limit 0|ücretsiz kota yok/i.test(m) && dene < 6) { dene++; ilerle && ilerle('Seslendirme kotası doldu, ' + (15 * dene) + ' sn bekleniyor…'); return new Promise(function (ok) { setTimeout(ok, 15000 * dene); }).then(iste); }
-        throw new Error(m);
+        var m = (j && j.data) || 'Seslendirme yapılamadı.', bs = /\[bekle:(\d+)\]/.exec(m);
+        if (/kota doldu|429/i.test(m) && !/limit 0|ücretsiz kota yok/i.test(m) && dene < 8) { dene++; return bekle(bs ? Math.min(90, +bs[1] + 2) : 20, ilerle, 'Seslendirme dakikalık sınıra takıldı, bekleniyor: ').then(iste); }
+        throw new Error(m.replace(/\s*\[bekle:\d+\]/, ''));
       });
     }
-    return iste();
+    var pr = iste(); HAZIR[metin] = pr; pr.catch(function () { delete HAZIR[metin]; }); return pr;
+  }
+  /** metinleri sınırlı eşzamanlılıkla seslendir */
+  function hepsi(M, ilerle, bitti) {
+    var sonuc = [], sira = 0, n = 0, es = Math.max(1, C.es || 1);
+    return new Promise(function (ok, red) {
+      var aktif = 0, hata = null;
+      function sonraki() {
+        if (hata) return; if (sira >= M.length && !aktif) return ok(sonuc);
+        while (aktif < es && sira < M.length) (function (i) { aktif++; ses(M[i], ilerle).then(function (a) { sonuc[i] = a; n++; bitti && bitti(n, M.length); aktif--; sonraki(); }, function (e) { hata = e; red(e); }); })(sira++);
+      }
+      sonraki();
+    });
   }
 
   /* ---------- sahne planı ---------- */
@@ -57,7 +72,7 @@
     var l = [V.baslik + '. ' + V.sorular.length + ' soru var, her biri için ' + V.sure + ' saniyen var. Hazırsan başlıyoruz!'];
     V.sorular.forEach(function (q, i) {
       var o = (i + 1) + '. soru. ' + (q.parD ? q.parD + ' ' : '') + q.kokD + ' ';
-      o += q.secD.map(function (x, j) { return HARF[j] + ' şıkkı: ' + x + '.'; }).join(' ');
+      if (V.siklar !== false) o += q.secD.map(function (x, j) { return HARF[j] + ' şıkkı: ' + x + '.'; }).join(' ');
       l.push(okunus(o + ' Süren başladı!'));
       l.push(okunus('Doğru cevap ' + HARF[q.d] + ' şıkkı: ' + q.secD[q.d] + '. ' + (q.cozD || '')));
     });
@@ -205,7 +220,7 @@
         + '<label>Biçim<select data-v="bicim"><option value="y">YouTube 16:9 (1920×1080)</option><option value="s">YouTube Shorts 9:16 (1080×1920)</option></select></label>'
         + '<label>Soru başına süre (sn)<input type="number" data-v="sure" min="5" max="30" value="' + (C.sure || 10) + '"></label>'
         + '<div class="oscv-q">' + D.sorular.map(function (q, i) { return '<label><input type="checkbox" data-q="' + i + '"' + (i < 3 ? ' checked' : '') + '> ' + (i + 1) + '. ' + duz(q.root).slice(0, 80) + '</label>'; }).join('') + '</div>'
-        + (C.ses ? '<label style="font-weight:500"><input type="checkbox" data-v="seslendir" checked> Soruları ve cevapları seslendir</label>' : '')
+        + (C.ses ? '<label style="font-weight:500"><input type="checkbox" data-v="seslendir" checked> Soruları ve cevapları seslendir</label><label style="font-weight:500"><input type="checkbox" data-v="siklar" checked> Şıkları da oku (kapatınca video kısalır)</label>' : '')
         + '<button class="oscv-b ana" data-i="olustur">🎬 Videoyu oluştur</button><div class="oscv-bar"><i></i></div><div class="oscv-durum"></div>'
         + '<a class="oscv-b" data-i="indir" hidden>⬇️ Videoyu indir</a><textarea data-v="aciklama" hidden></textarea><button class="oscv-b" data-i="kopya" hidden>📋 Başlık ve açıklamayı kopyala</button>'
         + '<p style="margin-top:8px!important;font-size:12px">Video bu tarayıcıda gerçek zamanlı kaydedilir; kayıt bitene kadar bu sekmeyi açık ve önde tutun.</p></div></div>';
@@ -213,11 +228,12 @@
       var $ = function (s) { return ort.querySelector(s); }, cv = $('canvas'), ctx = cv.getContext('2d'), dur = function (t) { $('.oscv-durum').textContent = t; }, bar = function (o) { $('.oscv-bar i').style.width = Math.round(o * 100) + '%'; };
       function V0() {
         var sec = [].slice.call(ort.querySelectorAll('[data-q]:checked')).map(function (c) { return +c.dataset.q; });
-        var V = veriHazirla(id); V.sorular = sec.map(function (i) { return V.sorular[i]; }); V.sure = Math.max(5, Math.min(30, +$('[data-v=sure]').value || 10)); return V;
+        var V = veriHazirla(id); V.sorular = sec.map(function (i) { return V.sorular[i]; }); V.sure = Math.max(5, Math.min(30, +$('[data-v=sure]').value || 10)); V.siklar = !$('[data-v=siklar]') || $('[data-v=siklar]').checked; return V;
       }
       function onizle() { var V = V0(); if (!V.sorular.length) return; var s = $('[data-v=bicim]').value === 's'; cv.width = s ? 1080 : 1920; cv.height = s ? 1920 : 1080; cv.style.maxHeight = s ? '70vh' : ''; cv.style.width = s ? 'auto' : '100%';
         resimlerYukle(V).then(function () { soruCiz(ctx, cv.width, cv.height, V, V.sorular[0], 0, { cevap: false, basladi: true, kalan: V.sure * .6 }); }); }
-      onizle(); ort.addEventListener('change', function (e) { if (e.target.matches('[data-q],[data-v=bicim],[data-v=sure]')) onizle(); });
+      var onHazir = function () { if (!C.ses || !$('[data-v=seslendir]') || !$('[data-v=seslendir]').checked) return; var V = V0(); if (!V.sorular.length) return; actx = actx || new (window.AudioContext || window.webkitAudioContext)(); var M = metinler(V), say = 0; M.forEach(function (m) { if (HAZIR[m]) say++; }); hepsi(M, null, function (n, t) { if (!$('[data-i=olustur]').disabled) dur('Sesler arka planda hazırlanıyor: ' + n + '/' + t + (n === t ? ' ✓ hazır' : '')); }).catch(function () {}); };
+      onizle(); setTimeout(onHazir, 300); ort.addEventListener('change', function (e) { if (e.target.matches('[data-q],[data-v=bicim],[data-v=sure]')) onizle(); if (e.target.matches('[data-q],[data-v=siklar],[data-v=seslendir]')) onHazir(); });
       ort.addEventListener('click', function (e) {
         if (e.target === ort || e.target.classList.contains('oscv-x')) { ort.remove(); return; }
         var b = e.target.closest('[data-i]'); if (!b) return;
@@ -229,9 +245,8 @@
         var seslendir = C.ses && $('[data-v=seslendir]') && $('[data-v=seslendir]').checked, M = metinler(V), sesler = [];
         resimlerYukle(V).then(function () {
           if (!seslendir) return;
-          var zincir = Promise.resolve();
-          M.forEach(function (m, i) { zincir = zincir.then(function () { dur('Seslendiriliyor: ' + (i + 1) + '/' + M.length); bar(i / M.length * .3); return ses(m, dur).then(function (a) { sesler[i] = a; }); }); });
-          return zincir;
+          dur('Seslendiriliyor…');
+          return hepsi(M, dur, function (n, t) { dur('Seslendiriliyor: ' + n + '/' + t); bar(n / t * .3); }).then(function (l) { sesler = l; });
         }).then(function () {
           var PL = plan(V, sesler), dest = actx.createMediaStreamDestination(), z0 = actx.currentTime + .4;
           var akis = cv.captureStream(30); dest.stream.getAudioTracks().forEach(function (t) { akis.addTrack(t); });
@@ -243,9 +258,9 @@
           efektler(dest, z0, V, PL);
           return new Promise(function (ok) {
             rec.onstop = function () { ok(new Blob(parca, { type: tip.split(';')[0] })); };
-            kare(ctx, cv.width, cv.height, V, PL, 0); rec.start(1000); dur('Kaydediliyor… (' + Math.ceil(PL.sure) + ' sn)');
+            kare(ctx, cv.width, cv.height, V, PL, 0); rec.start(1000);
             (function dongu() {
-              var t = actx.currentTime - z0; kare(ctx, cv.width, cv.height, V, PL, Math.max(0, t)); bar(.3 + .7 * Math.min(1, t / PL.sure));
+              var t = actx.currentTime - z0; kare(ctx, cv.width, cv.height, V, PL, Math.max(0, t)); bar(.3 + .7 * Math.min(1, t / PL.sure)); var mm = function (x) { x = Math.max(0, Math.round(x)); return Math.floor(x / 60) + ':' + ('0' + x % 60).slice(-2); }; dur('Kaydediliyor: ' + mm(t) + ' / ' + mm(PL.sure) + ' (video süresi kadar sürer)');
               if (t < PL.sure + .3) { setTimeout(dongu, 1000 / 30); } else rec.stop();
             })();
           });

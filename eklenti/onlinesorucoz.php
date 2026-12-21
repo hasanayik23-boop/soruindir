@@ -12583,7 +12583,7 @@ class OSC_Video {
             $veri[$id] = array('baslik' => html_entity_decode(get_the_title($id), ENT_QUOTES, 'UTF-8'), 'slug' => get_post_field('post_name', $id), 'url' => get_permalink(get_queried_object_id()) ?: home_url('/'), 'sorular' => $s);
         }
         $a = self::ayar(); $ses = self::ses_hazir() ? ($a['saglayici'] === 'google' ? 'Google' : 'Gemini') : '';
-        echo '<script>window.OSCVID_DATA=' . wp_json_encode($veri, JSON_UNESCAPED_UNICODE) . ';window.OSCVID_CFG=' . wp_json_encode(array('ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('osc_video'), 'ses' => $ses, 'sure' => (int) $a['sure'], 'ayar' => admin_url('edit.php?post_type=osc_quiz&page=osc-video'))) . ';' . self::JS . '</script>';
+        echo '<script>window.OSCVID_DATA=' . wp_json_encode($veri, JSON_UNESCAPED_UNICODE) . ';window.OSCVID_CFG=' . wp_json_encode(array('ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('osc_video'), 'ses' => $ses, 'es' => $a['saglayici'] === 'google' ? 4 : 1, 'sure' => (int) $a['sure'], 'ayar' => admin_url('edit.php?post_type=osc_quiz&page=osc-video'))) . ';' . self::JS . '</script>';
     }
     /* ---------------- seslendirme ---------------- */
     /** metni seslendirir; dosya yolu + adresi ya da WP_Error */
@@ -12614,7 +12614,7 @@ class OSC_Video {
                 if ($kod === 200 && $veri !== '') break;
                 $m = isset($j['error']['message']) ? (string) $j['error']['message'] : 'HTTP ' . $kod;
                 if ($kod === 429 && preg_match('/limit:\s*0\b|free.?tier/i', $m)) $hata = 'Bu Gemini anahtarının projesinde seslendirme (TTS) modelleri için ücretsiz kota yok (limit 0). Yeni anahtar aynı projedeyse kota yine 0 olur. Çözüm: “Google Cloud Text-to-Speech”i seçin (ayda 4 milyon karakter ücretsiz) ya da bu projede faturalandırmayı açın.';
-                elseif ($kod === 429) $hata = 'Kota doldu (429). Gemini dakikalık/günlük sınıra ulaştı; birkaç dakika sonra tekrar deneyin. (' . mb_substr($m, 0, 160) . ')';
+                elseif ($kod === 429) { $bs = 0; foreach ((array) ($j['error']['details'] ?? array()) as $dt) if (!empty($dt['retryDelay'])) $bs = (int) ceil((float) $dt['retryDelay']); $hata = 'Kota doldu (429). Gemini dakikalık/günlük sınıra ulaştı. (' . mb_substr($m, 0, 140) . ') [bekle:' . ($bs ?: 20) . ']'; }
                 elseif ($kod === 400 && preg_match('/API key not valid|API_KEY_INVALID/i', $m)) return new WP_Error('ses', 'Gemini anahtarı geçersiz. Anahtarı yeniden kopyalayıp yapıştırın.');
                 else $hata = 'Gemini (' . $model . '): ' . mb_substr($m, 0, 200);
                 $veri = '';
@@ -12654,7 +12654,7 @@ class OSC_Video {
         if (isset($_GET['ok']) && empty($_GET['hata'])) echo '<div class="notice notice-success"><p>Kaydedildi.</p></div>';
         if (!empty($_GET['hata'])) echo '<div class="notice notice-error"><p><b>Seslendirme denemesi başarısız:</b> ' . esc_html(rawurldecode(wp_unslash($_GET['hata']))) . '</p></div>';
         if (!empty($_GET['dinle'])) echo '<div class="notice notice-success"><p><b>Seslendirme çalışıyor ✓</b> Dinleyin:</p><p><audio controls autoplay src="' . esc_url(rawurldecode(wp_unslash($_GET['dinle']))) . '"></audio></p></div>';
-        echo '<p style="max-width:860px">Online test sayfalarında yöneticiler <b>🎬 Video</b> düğmesini görür. Düğme seçtiğiniz soruları <b>önce soru → geri sayım → doğru cevap</b> düzeninde YouTube (16:9) ya da Shorts (9:16) videosuna çevirir; soruları, şıkları ve doğru cevabı seslendirir. Video bilgisayarınızın tarayıcısında oluşur (Chrome/Edge önerilir), indirip YouTube Studio’ya yüklersiniz. Aynı metnin sesi bir kez üretilip saklanır, tekrar ücretlendirilmez.</p>';
+        echo '<p style="max-width:860px">Online test sayfalarında yöneticiler <b>🎬 Video</b> düğmesini görür. Düğme seçtiğiniz soruları <b>önce soru → geri sayım → doğru cevap</b> düzeninde YouTube (16:9) ya da Shorts (9:16) videosuna çevirir; soruları, şıkları ve doğru cevabı seslendirir. Video bilgisayarınızın tarayıcısında oluşur (Chrome/Edge önerilir), indirip YouTube Studio’ya yüklersiniz. Aynı metnin sesi bir kez üretilip saklanır, tekrar ücretlendirilmez.</p><p style="max-width:860px;background:#fff8e5;border-left:4px solid #dba617;padding:10px 14px"><b>Hız:</b> Kayıt, videonun süresi kadar sürer (5 soru ≈ 3–4 dk). Ücretsiz Gemini dakikada çok az seslendirmeye izin verdiği için sesler yavaş üretilir. <b>Google Cloud</b> sesleri saniyeler içinde, aynı anda 4’er 4’er üretir; hızlı video için onu seçin. Sesler, video penceresi açılır açılmaz arka planda hazırlanmaya başlar.</p>';
         echo '<form method="post">'; wp_nonce_field('osc_video_ayar');
         echo '<table class="form-table"><tr><th>Seslendirme</th><td><select name="saglayici"><option value="">Kapalı (yalnızca efekt sesleri)</option><option value="google"' . selected($a['saglayici'], 'google', false) . '>Google Cloud Text-to-Speech (önerilir)</option><option value="gemini"' . selected($a['saglayici'], 'gemini', false) . '>Gemini seslendirme</option></select></td></tr>';
         echo '<tr><th>Soru başına süre</th><td><input type="number" name="sure" min="5" max="30" value="' . (int) $a['sure'] . '" style="width:80px"> saniye (geri sayım)</td></tr></table>';
@@ -12709,19 +12709,34 @@ class OSC_Video {
   }
 
   /* ---------- seslendirme (sunucu: Google Cloud ya da Gemini; dosyalar önbelleğe alınır) ---------- */
-  var actx;
+  var actx, HAZIR = {};
+  function bekle(sn, ilerle, on) { return new Promise(function (ok) { var k = sn; (function t() { if (k <= 0) return ok(); ilerle && ilerle(on + k + ' sn…'); k--; setTimeout(t, 1000); })(); }); }
+  /** tek metni seslendir (aynı metin için tek istek; sunucu da dosyayı saklar) */
   function ses(metin, ilerle) {
+    if (HAZIR[metin]) return HAZIR[metin];
     var dene = 0;
     function iste() {
       var fd = new FormData(); fd.append('action', 'osc_video_ses'); fd.append('nonce', C.nonce); fd.append('metin', metin);
       return fetch(C.ajax, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
         if (j && j.success) return fetch(j.data.url).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return actx.decodeAudioData(b); });
-        var m = (j && j.data) || 'Seslendirme yapılamadı.';
-        if (/kota doldu|429/i.test(m) && !/limit 0|ücretsiz kota yok/i.test(m) && dene < 6) { dene++; ilerle && ilerle('Seslendirme kotası doldu, ' + (15 * dene) + ' sn bekleniyor…'); return new Promise(function (ok) { setTimeout(ok, 15000 * dene); }).then(iste); }
-        throw new Error(m);
+        var m = (j && j.data) || 'Seslendirme yapılamadı.', bs = /\[bekle:(\d+)\]/.exec(m);
+        if (/kota doldu|429/i.test(m) && !/limit 0|ücretsiz kota yok/i.test(m) && dene < 8) { dene++; return bekle(bs ? Math.min(90, +bs[1] + 2) : 20, ilerle, 'Seslendirme dakikalık sınıra takıldı, bekleniyor: ').then(iste); }
+        throw new Error(m.replace(/\s*\[bekle:\d+\]/, ''));
       });
     }
-    return iste();
+    var pr = iste(); HAZIR[metin] = pr; pr.catch(function () { delete HAZIR[metin]; }); return pr;
+  }
+  /** metinleri sınırlı eşzamanlılıkla seslendir */
+  function hepsi(M, ilerle, bitti) {
+    var sonuc = [], sira = 0, n = 0, es = Math.max(1, C.es || 1);
+    return new Promise(function (ok, red) {
+      var aktif = 0, hata = null;
+      function sonraki() {
+        if (hata) return; if (sira >= M.length && !aktif) return ok(sonuc);
+        while (aktif < es && sira < M.length) (function (i) { aktif++; ses(M[i], ilerle).then(function (a) { sonuc[i] = a; n++; bitti && bitti(n, M.length); aktif--; sonraki(); }, function (e) { hata = e; red(e); }); })(sira++);
+      }
+      sonraki();
+    });
   }
 
   /* ---------- sahne planı ---------- */
@@ -12740,7 +12755,7 @@ class OSC_Video {
     var l = [V.baslik + '. ' + V.sorular.length + ' soru var, her biri için ' + V.sure + ' saniyen var. Hazırsan başlıyoruz!'];
     V.sorular.forEach(function (q, i) {
       var o = (i + 1) + '. soru. ' + (q.parD ? q.parD + ' ' : '') + q.kokD + ' ';
-      o += q.secD.map(function (x, j) { return HARF[j] + ' şıkkı: ' + x + '.'; }).join(' ');
+      if (V.siklar !== false) o += q.secD.map(function (x, j) { return HARF[j] + ' şıkkı: ' + x + '.'; }).join(' ');
       l.push(okunus(o + ' Süren başladı!'));
       l.push(okunus('Doğru cevap ' + HARF[q.d] + ' şıkkı: ' + q.secD[q.d] + '. ' + (q.cozD || '')));
     });
@@ -12888,7 +12903,7 @@ class OSC_Video {
         + '<label>Biçim<select data-v="bicim"><option value="y">YouTube 16:9 (1920×1080)</option><option value="s">YouTube Shorts 9:16 (1080×1920)</option></select></label>'
         + '<label>Soru başına süre (sn)<input type="number" data-v="sure" min="5" max="30" value="' + (C.sure || 10) + '"></label>'
         + '<div class="oscv-q">' + D.sorular.map(function (q, i) { return '<label><input type="checkbox" data-q="' + i + '"' + (i < 3 ? ' checked' : '') + '> ' + (i + 1) + '. ' + duz(q.root).slice(0, 80) + '</label>'; }).join('') + '</div>'
-        + (C.ses ? '<label style="font-weight:500"><input type="checkbox" data-v="seslendir" checked> Soruları ve cevapları seslendir</label>' : '')
+        + (C.ses ? '<label style="font-weight:500"><input type="checkbox" data-v="seslendir" checked> Soruları ve cevapları seslendir</label><label style="font-weight:500"><input type="checkbox" data-v="siklar" checked> Şıkları da oku (kapatınca video kısalır)</label>' : '')
         + '<button class="oscv-b ana" data-i="olustur">🎬 Videoyu oluştur</button><div class="oscv-bar"><i></i></div><div class="oscv-durum"></div>'
         + '<a class="oscv-b" data-i="indir" hidden>⬇️ Videoyu indir</a><textarea data-v="aciklama" hidden></textarea><button class="oscv-b" data-i="kopya" hidden>📋 Başlık ve açıklamayı kopyala</button>'
         + '<p style="margin-top:8px!important;font-size:12px">Video bu tarayıcıda gerçek zamanlı kaydedilir; kayıt bitene kadar bu sekmeyi açık ve önde tutun.</p></div></div>';
@@ -12896,11 +12911,12 @@ class OSC_Video {
       var $ = function (s) { return ort.querySelector(s); }, cv = $('canvas'), ctx = cv.getContext('2d'), dur = function (t) { $('.oscv-durum').textContent = t; }, bar = function (o) { $('.oscv-bar i').style.width = Math.round(o * 100) + '%'; };
       function V0() {
         var sec = [].slice.call(ort.querySelectorAll('[data-q]:checked')).map(function (c) { return +c.dataset.q; });
-        var V = veriHazirla(id); V.sorular = sec.map(function (i) { return V.sorular[i]; }); V.sure = Math.max(5, Math.min(30, +$('[data-v=sure]').value || 10)); return V;
+        var V = veriHazirla(id); V.sorular = sec.map(function (i) { return V.sorular[i]; }); V.sure = Math.max(5, Math.min(30, +$('[data-v=sure]').value || 10)); V.siklar = !$('[data-v=siklar]') || $('[data-v=siklar]').checked; return V;
       }
       function onizle() { var V = V0(); if (!V.sorular.length) return; var s = $('[data-v=bicim]').value === 's'; cv.width = s ? 1080 : 1920; cv.height = s ? 1920 : 1080; cv.style.maxHeight = s ? '70vh' : ''; cv.style.width = s ? 'auto' : '100%';
         resimlerYukle(V).then(function () { soruCiz(ctx, cv.width, cv.height, V, V.sorular[0], 0, { cevap: false, basladi: true, kalan: V.sure * .6 }); }); }
-      onizle(); ort.addEventListener('change', function (e) { if (e.target.matches('[data-q],[data-v=bicim],[data-v=sure]')) onizle(); });
+      var onHazir = function () { if (!C.ses || !$('[data-v=seslendir]') || !$('[data-v=seslendir]').checked) return; var V = V0(); if (!V.sorular.length) return; actx = actx || new (window.AudioContext || window.webkitAudioContext)(); var M = metinler(V), say = 0; M.forEach(function (m) { if (HAZIR[m]) say++; }); hepsi(M, null, function (n, t) { if (!$('[data-i=olustur]').disabled) dur('Sesler arka planda hazırlanıyor: ' + n + '/' + t + (n === t ? ' ✓ hazır' : '')); }).catch(function () {}); };
+      onizle(); setTimeout(onHazir, 300); ort.addEventListener('change', function (e) { if (e.target.matches('[data-q],[data-v=bicim],[data-v=sure]')) onizle(); if (e.target.matches('[data-q],[data-v=siklar],[data-v=seslendir]')) onHazir(); });
       ort.addEventListener('click', function (e) {
         if (e.target === ort || e.target.classList.contains('oscv-x')) { ort.remove(); return; }
         var b = e.target.closest('[data-i]'); if (!b) return;
@@ -12912,9 +12928,8 @@ class OSC_Video {
         var seslendir = C.ses && $('[data-v=seslendir]') && $('[data-v=seslendir]').checked, M = metinler(V), sesler = [];
         resimlerYukle(V).then(function () {
           if (!seslendir) return;
-          var zincir = Promise.resolve();
-          M.forEach(function (m, i) { zincir = zincir.then(function () { dur('Seslendiriliyor: ' + (i + 1) + '/' + M.length); bar(i / M.length * .3); return ses(m, dur).then(function (a) { sesler[i] = a; }); }); });
-          return zincir;
+          dur('Seslendiriliyor…');
+          return hepsi(M, dur, function (n, t) { dur('Seslendiriliyor: ' + n + '/' + t); bar(n / t * .3); }).then(function (l) { sesler = l; });
         }).then(function () {
           var PL = plan(V, sesler), dest = actx.createMediaStreamDestination(), z0 = actx.currentTime + .4;
           var akis = cv.captureStream(30); dest.stream.getAudioTracks().forEach(function (t) { akis.addTrack(t); });
@@ -12926,9 +12941,9 @@ class OSC_Video {
           efektler(dest, z0, V, PL);
           return new Promise(function (ok) {
             rec.onstop = function () { ok(new Blob(parca, { type: tip.split(';')[0] })); };
-            kare(ctx, cv.width, cv.height, V, PL, 0); rec.start(1000); dur('Kaydediliyor… (' + Math.ceil(PL.sure) + ' sn)');
+            kare(ctx, cv.width, cv.height, V, PL, 0); rec.start(1000);
             (function dongu() {
-              var t = actx.currentTime - z0; kare(ctx, cv.width, cv.height, V, PL, Math.max(0, t)); bar(.3 + .7 * Math.min(1, t / PL.sure));
+              var t = actx.currentTime - z0; kare(ctx, cv.width, cv.height, V, PL, Math.max(0, t)); bar(.3 + .7 * Math.min(1, t / PL.sure)); var mm = function (x) { x = Math.max(0, Math.round(x)); return Math.floor(x / 60) + ':' + ('0' + x % 60).slice(-2); }; dur('Kaydediliyor: ' + mm(t) + ' / ' + mm(PL.sure) + ' (video süresi kadar sürer)');
               if (t < PL.sure + .3) { setTimeout(dongu, 1000 / 30); } else rec.stop();
             })();
           });
@@ -12944,7 +12959,6 @@ class OSC_Video {
     _okunus: okunus, _plan: plan, _metinler: metinler, _kare: kare, _veri: veriHazirla, _resim: resimlerYukle
   };
 })();
-
 JS;
 }
 OSC_Video::kur();

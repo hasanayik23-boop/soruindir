@@ -40,7 +40,7 @@ class OSC_Video {
             $veri[$id] = array('baslik' => html_entity_decode(get_the_title($id), ENT_QUOTES, 'UTF-8'), 'slug' => get_post_field('post_name', $id), 'url' => get_permalink(get_queried_object_id()) ?: home_url('/'), 'sorular' => $s);
         }
         $a = self::ayar(); $ses = self::ses_hazir() ? ($a['saglayici'] === 'google' ? 'Google' : 'Gemini') : '';
-        echo '<script>window.OSCVID_DATA=' . wp_json_encode($veri, JSON_UNESCAPED_UNICODE) . ';window.OSCVID_CFG=' . wp_json_encode(array('ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('osc_video'), 'ses' => $ses, 'sure' => (int) $a['sure'], 'ayar' => admin_url('edit.php?post_type=osc_quiz&page=osc-video'))) . ';' . self::JS . '</script>';
+        echo '<script>window.OSCVID_DATA=' . wp_json_encode($veri, JSON_UNESCAPED_UNICODE) . ';window.OSCVID_CFG=' . wp_json_encode(array('ajax' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('osc_video'), 'ses' => $ses, 'es' => $a['saglayici'] === 'google' ? 4 : 1, 'sure' => (int) $a['sure'], 'ayar' => admin_url('edit.php?post_type=osc_quiz&page=osc-video'))) . ';' . self::JS . '</script>';
     }
     /* ---------------- seslendirme ---------------- */
     /** metni seslendirir; dosya yolu + adresi ya da WP_Error */
@@ -71,7 +71,7 @@ class OSC_Video {
                 if ($kod === 200 && $veri !== '') break;
                 $m = isset($j['error']['message']) ? (string) $j['error']['message'] : 'HTTP ' . $kod;
                 if ($kod === 429 && preg_match('/limit:\s*0\b|free.?tier/i', $m)) $hata = 'Bu Gemini anahtarının projesinde seslendirme (TTS) modelleri için ücretsiz kota yok (limit 0). Yeni anahtar aynı projedeyse kota yine 0 olur. Çözüm: “Google Cloud Text-to-Speech”i seçin (ayda 4 milyon karakter ücretsiz) ya da bu projede faturalandırmayı açın.';
-                elseif ($kod === 429) $hata = 'Kota doldu (429). Gemini dakikalık/günlük sınıra ulaştı; birkaç dakika sonra tekrar deneyin. (' . mb_substr($m, 0, 160) . ')';
+                elseif ($kod === 429) { $bs = 0; foreach ((array) ($j['error']['details'] ?? array()) as $dt) if (!empty($dt['retryDelay'])) $bs = (int) ceil((float) $dt['retryDelay']); $hata = 'Kota doldu (429). Gemini dakikalık/günlük sınıra ulaştı. (' . mb_substr($m, 0, 140) . ') [bekle:' . ($bs ?: 20) . ']'; }
                 elseif ($kod === 400 && preg_match('/API key not valid|API_KEY_INVALID/i', $m)) return new WP_Error('ses', 'Gemini anahtarı geçersiz. Anahtarı yeniden kopyalayıp yapıştırın.');
                 else $hata = 'Gemini (' . $model . '): ' . mb_substr($m, 0, 200);
                 $veri = '';
@@ -111,7 +111,7 @@ class OSC_Video {
         if (isset($_GET['ok']) && empty($_GET['hata'])) echo '<div class="notice notice-success"><p>Kaydedildi.</p></div>';
         if (!empty($_GET['hata'])) echo '<div class="notice notice-error"><p><b>Seslendirme denemesi başarısız:</b> ' . esc_html(rawurldecode(wp_unslash($_GET['hata']))) . '</p></div>';
         if (!empty($_GET['dinle'])) echo '<div class="notice notice-success"><p><b>Seslendirme çalışıyor ✓</b> Dinleyin:</p><p><audio controls autoplay src="' . esc_url(rawurldecode(wp_unslash($_GET['dinle']))) . '"></audio></p></div>';
-        echo '<p style="max-width:860px">Online test sayfalarında yöneticiler <b>🎬 Video</b> düğmesini görür. Düğme seçtiğiniz soruları <b>önce soru → geri sayım → doğru cevap</b> düzeninde YouTube (16:9) ya da Shorts (9:16) videosuna çevirir; soruları, şıkları ve doğru cevabı seslendirir. Video bilgisayarınızın tarayıcısında oluşur (Chrome/Edge önerilir), indirip YouTube Studio’ya yüklersiniz. Aynı metnin sesi bir kez üretilip saklanır, tekrar ücretlendirilmez.</p>';
+        echo '<p style="max-width:860px">Online test sayfalarında yöneticiler <b>🎬 Video</b> düğmesini görür. Düğme seçtiğiniz soruları <b>önce soru → geri sayım → doğru cevap</b> düzeninde YouTube (16:9) ya da Shorts (9:16) videosuna çevirir; soruları, şıkları ve doğru cevabı seslendirir. Video bilgisayarınızın tarayıcısında oluşur (Chrome/Edge önerilir), indirip YouTube Studio’ya yüklersiniz. Aynı metnin sesi bir kez üretilip saklanır, tekrar ücretlendirilmez.</p><p style="max-width:860px;background:#fff8e5;border-left:4px solid #dba617;padding:10px 14px"><b>Hız:</b> Kayıt, videonun süresi kadar sürer (5 soru ≈ 3–4 dk). Ücretsiz Gemini dakikada çok az seslendirmeye izin verdiği için sesler yavaş üretilir. <b>Google Cloud</b> sesleri saniyeler içinde, aynı anda 4’er 4’er üretir; hızlı video için onu seçin. Sesler, video penceresi açılır açılmaz arka planda hazırlanmaya başlar.</p>';
         echo '<form method="post">'; wp_nonce_field('osc_video_ayar');
         echo '<table class="form-table"><tr><th>Seslendirme</th><td><select name="saglayici"><option value="">Kapalı (yalnızca efekt sesleri)</option><option value="google"' . selected($a['saglayici'], 'google', false) . '>Google Cloud Text-to-Speech (önerilir)</option><option value="gemini"' . selected($a['saglayici'], 'gemini', false) . '>Gemini seslendirme</option></select></td></tr>';
         echo '<tr><th>Soru başına süre</th><td><input type="number" name="sure" min="5" max="30" value="' . (int) $a['sure'] . '" style="width:80px"> saniye (geri sayım)</td></tr></table>';
