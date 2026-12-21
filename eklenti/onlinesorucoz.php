@@ -12129,6 +12129,26 @@ OSC_Yorum_Kalkan::kur();
 }
 
 /* =====================================================================
+ * Hız: başka eklentilerin her sayfaya yüklediği ağır kütüphaneleri yalnızca gereken sayfalarda bırak
+ *  - three.js (Matematik Yarışı), jsPDF + html2canvas (Resfebe) ≈ 250 KB
+ * ===================================================================== */
+if (!class_exists('OSC_Hiz')) {
+class OSC_Hiz {
+    public static function kur() { add_action('wp_enqueue_scripts', array(__CLASS__, 'ayikla'), 9999); add_action('wp_print_scripts', array(__CLASS__, 'ayikla'), 9999); }
+    private static function icerik_var($l) {
+        if (!is_singular()) return false; $p = get_queried_object(); if (!$p || empty($p->post_content)) return false;
+        foreach ($l as $k) if (stripos($p->post_content, $k) !== false) return true; return false;
+    }
+    public static function ayikla() {
+        if (is_admin()) return;
+        if (!self::icerik_var(array('matematik_yarisi', 'matematik-yarisi'))) { wp_dequeue_script('threejs-v21'); }
+        if (!self::icerik_var(array('resfebe', 'okul_ders_programi', 'ders_programi'))) { wp_dequeue_script('jspdf'); wp_dequeue_script('html2canvas'); }
+    }
+}
+OSC_Hiz::kur();
+}
+
+/* =====================================================================
  * Instagram: soruyu tek tıkla görsel yap (soruindir.net markalı) ve paylaş
  *  - Yönetici/editör sorunun yanında “📸 Instagram” düğmesini görür
  *  - Görsel tarayıcıda çizilir; telefonda Paylaş ile Instagram seçilir ya da indirilir
