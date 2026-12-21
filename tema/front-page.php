@@ -514,7 +514,7 @@ $grades = array(
     .sx4-kl .ik2{flex:0 0 36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center}
     .sx4-kl .ik2 svg{width:18px;height:18px}.sx4-kl .ik2.test{background:#E9F7EF;color:#22A06B}.sx4-kl .ik2.dosya{background:#EAF2FD;color:#2F80ED}
     .sx4-kl .gv{flex:1;min-width:0}
-    .sx4-kl .bs{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;font-size:13.5px;line-height:1.38;font-weight:600;color:#1C3653}
+    .sx4-kl .bs{display:block;font-size:13.5px;line-height:1.38;font-weight:600;color:#1C3653}
     .sx4-kl .mt{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:4px;font-size:11.5px;color:#8AA2BA}
     .sx4-kl .mt em{font-style:normal;font-weight:700;font-size:10.5px;padding:2px 7px;border-radius:99px;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .sx4-kl .mt .yeni{background:#FEE2E2;color:#DC2626}.sx4-kl .mt .tt{background:#E9F7EF;color:#15803D}.sx4-kl .mt .td{background:#EEF2F7;color:#46607A}.sx4-kl .mt .ind{background:#FFF3E0;color:#B45309}
@@ -523,6 +523,13 @@ $grades = array(
     .sx4-bant-bas{display:inline-flex;align-items:center;gap:8px;margin:0 0 10px;padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.16);font-weight:700;font-size:14px;letter-spacing:.01em}
     .sx4-sayac{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:74px;padding:6px 10px;border-radius:12px;background:#fff;color:#1E4E79;font-size:10.5px;font-weight:600;line-height:1.2;text-align:center}
     .sx4-sayac b{font-size:18px;font-weight:800;color:#13304F;line-height:1.1}
+    .sx4-govde.tek{grid-template-columns:1fr}.sx4-govde.tek .sx4-kartlar{grid-template-columns:repeat(2,1fr)}
+    @media (min-width:1200px){.sx4-govde.tek .sx4-kartlar{grid-template-columns:repeat(4,1fr)}.sx4-govde.tek .sph2 .sx4-kart,.sx4-govde.tek .sx4-kart{flex-direction:column-reverse;align-items:flex-start;text-align:left}}
+    .sph2-sec.sx4-son{margin-top:22px;padding:22px;border-radius:26px;background:linear-gradient(135deg,#FFF7ED,#FDF2F8 55%,#EEF4FF);border:1px solid #F5DCCB}
+    .sx4-son h2{display:flex;align-items:center;gap:10px}
+    .sx4-canli{position:relative;width:12px;height:12px;border-radius:50%;background:#EF4444;flex:0 0 12px}.sx4-canli:after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid #EF4444;animation:sx4Canli 1.8s ease-out infinite}
+    @keyframes sx4Canli{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.6);opacity:0}}
+    @media (max-width:640px){.sx4-govde.tek .sx4-kartlar{grid-template-columns:1fr}.sph2-sec.sx4-son{margin-left:-12px;margin-right:-12px;border-radius:0;border-left:0;border-right:0;padding:18px 12px}}
     @media (max-width:1100px){.sx4-ill{width:150px;opacity:.55}}
     @media (max-width:960px){.sx4-ill{display:none}.sx4-govde{grid-template-columns:1fr}.sx4-yan{display:grid;grid-template-columns:1fr 1fr}}
     @media (max-width:640px){.sx4-hero{padding:28px 14px 24px;border-radius:22px}.sx4-kartlar{grid-template-columns:1fr}.sx4-yan{grid-template-columns:1fr}.sph2 .sx4-btn{min-width:0;flex:1 1 100%}.sx4-btns{display:flex}.sx4-search{padding-left:42px}.sx4-search svg{left:15px}.sph2 .sx4-search button{padding:11px 16px}.sx4-kart .re{flex-basis:84px;height:76px}.sx4-kart .re svg{width:74px;height:62px}}
@@ -555,29 +562,10 @@ $grades = array(
         </nav>
     </section>
 
-    <div class="sx4-govde">
-        <div class="sx4-kartlar">
-            <?php foreach ($sx4_kart as $k): ?>
-            <a class="sx4-kart" href="<?php echo esc_url($k[3]); ?>"><span class="yz"><b><?php echo esc_html($k[1]); ?></b><small><?php echo esc_html($k[2]); ?></small></span><span class="re" style="background:<?php echo $k[4]; ?>" aria-hidden="true"><?php echo $sx4_svg[$k[0]]; ?></span></a>
-            <?php endforeach; ?>
-        </div>
-        <aside class="sx4-yan" aria-label="Öne çıkanlar">
-            <div class="sx4-kutu"><h3><i class="ik mavi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></i>Son eklenenler</h3><ul class="sx4-kl">
-                <?php foreach (array_slice($latest, 0, 4) as $p): $sx_t = $sph_istest($p); $sx_c = get_the_category($p->ID); ?><li><a href="<?php echo esc_url(get_permalink($p)); ?>"><span class="ik2 <?php echo $sx_t ? 'test' : 'dosya'; ?>" aria-hidden="true"><?php echo $sx_t ? $ico_test : $ico_doc; ?></span><span class="gv"><span class="bs"><?php echo esc_html(get_the_title($p)); ?></span><span class="mt"><?php if ($sph_isnew($p)): ?><em class="yeni">Yeni</em><?php endif; ?><em class="<?php echo $sx_t ? 'tt' : 'td'; ?>"><?php echo $sx_t ? 'Online test' : (!empty($sx_c) ? esc_html($sx_c[0]->name) : 'Dosya'); ?></em><?php echo esc_html($sph_ago($p)); ?></span></span></a></li><?php endforeach; ?>
-                <?php if (!$latest): ?><li><span class="gv">Henüz içerik yok</span></li><?php endif; ?>
-            </ul></div>
-            <?php if ($sx4_yan): ?>
-            <div class="sx4-kutu pop"><h3><i class="ik turuncu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></i>Bu hafta en çok indirilenler</h3><ul class="sx4-kl">
-                <?php foreach ($sx4_yan as $i => $row): ?><li><a href="<?php echo esc_url(get_permalink($row[0])); ?>"><span class="sira s<?php echo $i + 1; ?>"><?php echo $i + 1; ?></span><span class="gv"><span class="bs"><?php echo esc_html(get_the_title($row[0])); ?></span><span class="mt"><em class="ind">⬇ <?php echo number_format_i18n($row[1]); ?> indirme</em></span></span></a></li><?php endforeach; ?>
-            </ul></div>
-            <?php endif; ?>
-        </aside>
-    </div>
-
     <!-- SON EKLENENLER -->
-    <section class="sph2-sec" aria-labelledby="sph2-l">
+    <section class="sph2-sec sx4-son" aria-labelledby="sph2-l">
         <div class="sph2-head">
-            <h2 id="sph2-l">Yeni içerikler</h2>
+            <h2 id="sph2-l"><span class="sx4-canli" aria-hidden="true"></span>Son eklenenler</h2>
             <?php $kinds = array(); foreach ($latest as $p) $kinds[$sph_istest($p) ? 'test' : 'file'] = 1; if (count($kinds) > 1): ?>
             <div class="sph2-tabs" role="tablist" aria-label="Son eklenenleri süz">
                 <button type="button" role="tab" aria-selected="true" data-f="all">Tümü</button>
@@ -607,6 +595,21 @@ $grades = array(
             <?php endif; ?>
         </div>
     </section>
+
+    <div class="sx4-govde<?php echo $sx4_yan ? '' : ' tek'; ?>">
+        <div class="sx4-kartlar">
+            <?php foreach ($sx4_kart as $k): ?>
+            <a class="sx4-kart" href="<?php echo esc_url($k[3]); ?>"><span class="yz"><b><?php echo esc_html($k[1]); ?></b><small><?php echo esc_html($k[2]); ?></small></span><span class="re" style="background:<?php echo $k[4]; ?>" aria-hidden="true"><?php echo $sx4_svg[$k[0]]; ?></span></a>
+            <?php endforeach; ?>
+        </div>
+        <?php if ($sx4_yan): ?><aside class="sx4-yan" aria-label="Öne çıkanlar">
+            <?php if ($sx4_yan): ?>
+            <div class="sx4-kutu pop"><h3><i class="ik turuncu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></i>Bu hafta en çok indirilenler</h3><ul class="sx4-kl">
+                <?php foreach ($sx4_yan as $i => $row): ?><li><a href="<?php echo esc_url(get_permalink($row[0])); ?>"><span class="sira s<?php echo $i + 1; ?>"><?php echo $i + 1; ?></span><span class="gv"><span class="bs"><?php echo esc_html(get_the_title($row[0])); ?></span><span class="mt"><em class="ind">⬇ <?php echo number_format_i18n($row[1]); ?> indirme</em></span></span></a></li><?php endforeach; ?>
+            </ul></div>
+            <?php endif; ?>
+        </aside><?php endif; ?>
+    </div>
 
     <?php if (!empty($ad_home_mid)): ?>
     <div class="sph2-ad sph2-ad--mid"><div><?php echo stripslashes($ad_home_mid); ?></div></div>
