@@ -60,12 +60,24 @@ class OSC_Video {
             if ($kod !== 200 || empty($j['audioContent'])) return new WP_Error('ses', ($kod === 429 ? 'Kota doldu (429). ' : '') . 'Google: ' . (isset($j['error']['message']) ? $j['error']['message'] : 'HTTP ' . $kod));
             $bin = base64_decode($j['audioContent']);
         } else {
-            $r = wp_remote_post('https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($a['m_model']) . ':generateContent?key=' . rawurlencode(self::m_anahtar($a)), array('timeout' => 90, 'headers' => array('Content-Type' => 'application/json'), 'body' => wp_json_encode(array(
-                'contents' => array(array('parts' => array(array('text' => "Aşağıdaki metni Türkçe, net, sıcak ve anlaşılır bir öğretmen sesiyle, doğal hızda oku:\n" . $metin)))),
-                'generationConfig' => array('responseModalities' => array('AUDIO'), 'speechConfig' => array('voiceConfig' => array('prebuiltVoiceConfig' => array('voiceName' => $a['m_ses']))))))));
-            if (is_wp_error($r)) return $r; $kod = (int) wp_remote_retrieve_response_code($r); $j = json_decode(wp_remote_retrieve_body($r), true);
-            $veri = isset($j['candidates'][0]['content']['parts'][0]['inlineData']['data']) ? $j['candidates'][0]['content']['parts'][0]['inlineData']['data'] : '';
-            if ($kod !== 200 || $veri === '') return new WP_Error('ses', ($kod === 429 ? 'Kota doldu (429). ' : '') . 'Gemini: ' . (isset($j['error']['message']) ? $j['error']['message'] : 'HTTP ' . $kod));
+            $modeller = array_values(array_unique(array_filter(array($a['m_model'], 'gemini-2.5-flash-preview-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-tts'))));
+            $veri = ''; $hata = '';
+            foreach ($modeller as $model) {
+                $r = wp_remote_post('https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($model) . ':generateContent?key=' . rawurlencode(self::m_anahtar($a)), array('timeout' => 90, 'headers' => array('Content-Type' => 'application/json'), 'body' => wp_json_encode(array(
+                    'contents' => array(array('parts' => array(array('text' => "Aşağıdaki metni Türkçe, net, sıcak ve anlaşılır bir öğretmen sesiyle, doğal hızda oku:\n" . $metin)))),
+                    'generationConfig' => array('responseModalities' => array('AUDIO'), 'speechConfig' => array('voiceConfig' => array('prebuiltVoiceConfig' => array('voiceName' => $a['m_ses']))))))));
+                if (is_wp_error($r)) return $r; $kod = (int) wp_remote_retrieve_response_code($r); $j = json_decode(wp_remote_retrieve_body($r), true);
+                $veri = isset($j['candidates'][0]['content']['parts'][0]['inlineData']['data']) ? $j['candidates'][0]['content']['parts'][0]['inlineData']['data'] : '';
+                if ($kod === 200 && $veri !== '') break;
+                $m = isset($j['error']['message']) ? (string) $j['error']['message'] : 'HTTP ' . $kod;
+                if ($kod === 429 && preg_match('/limit:\s*0\b|free.?tier/i', $m)) $hata = 'Bu Gemini anahtarının projesinde seslendirme (TTS) modelleri için ücretsiz kota yok (limit 0). Yeni anahtar aynı projedeyse kota yine 0 olur. Çözüm: “Google Cloud Text-to-Speech”i seçin (ayda 4 milyon karakter ücretsiz) ya da bu projede faturalandırmayı açın.';
+                elseif ($kod === 429) $hata = 'Kota doldu (429). Gemini dakikalık/günlük sınıra ulaştı; birkaç dakika sonra tekrar deneyin. (' . mb_substr($m, 0, 160) . ')';
+                elseif ($kod === 400 && preg_match('/API key not valid|API_KEY_INVALID/i', $m)) return new WP_Error('ses', 'Gemini anahtarı geçersiz. Anahtarı yeniden kopyalayıp yapıştırın.');
+                else $hata = 'Gemini (' . $model . '): ' . mb_substr($m, 0, 200);
+                $veri = '';
+                if ($kod !== 404 && $kod !== 429) break;       // model yoksa ya da kota doluysa sıradaki modeli dene
+            }
+            if ($veri === '') return new WP_Error('ses', $hata ?: 'Gemini seslendirmesi yapılamadı.');
             $pcm = base64_decode($veri); $hz = 24000;
             $mt = (string) ($j['candidates'][0]['content']['parts'][0]['inlineData']['mimeType'] ?? ''); if (preg_match('/rate=(\d+)/', $mt, $m)) $hz = (int) $m[1];
             $bin = 'RIFF' . pack('V', 36 + strlen($pcm)) . 'WAVEfmt ' . pack('VvvVVvv', 16, 1, 1, $hz, $hz * 2, 2, 16) . 'data' . pack('V', strlen($pcm)) . $pcm;
@@ -86,7 +98,7 @@ class OSC_Video {
         foreach (array('g_anahtar', 'm_anahtar') as $k) if (trim((string) ($_POST[$k] ?? '')) !== '') $a[$k] = sanitize_text_field(wp_unslash($_POST[$k]));
         $a['g_ses'] = sanitize_text_field(wp_unslash($_POST['g_ses'] ?? 'tr-TR-Wavenet-E')) ?: 'tr-TR-Wavenet-E';
         $a['g_hiz'] = (string) max(0.7, min(1.3, (float) ($_POST['g_hiz'] ?? 1)));
-        $a['m_ortak'] = empty($_POST['m_ortak']) ? 0 : 1; $a['m_ses'] = sanitize_text_field(wp_unslash($_POST['m_ses'] ?? 'Kore')) ?: 'Kore';
+        $a['m_ortak'] = empty($_POST['m_ortak']) || trim((string) ($_POST['m_anahtar'] ?? '')) !== '' ? 0 : 1;   // yeni anahtar yazıldıysa onu kullan $a['m_ses'] = sanitize_text_field(wp_unslash($_POST['m_ses'] ?? 'Kore')) ?: 'Kore';
         $a['m_model'] = sanitize_text_field(wp_unslash($_POST['m_model'] ?? '')) ?: 'gemini-2.5-flash-preview-tts';
         $a['sure'] = max(5, min(30, (int) ($_POST['sure'] ?? 10)));
         update_option('osc_video', $a, false); $git['ok'] = 1;
@@ -120,7 +132,7 @@ class OSC_Video {
             . '<li><b>Create API key</b> (API anahtarı oluştur) › bir proje seçin › anahtarı kopyalayın. Kart gerekmez.</li>'
             . '<li>Soru-Cevap’taki yapay zekâ cevapları için girdiğiniz ücretsiz Gemini anahtarını da kullanabilirsiniz (aşağıdaki kutu).</li>'
             . '<li>Anahtarı yapıştırın, <b>Kaydet ve sesi dene</b>’ye basın. Ücretsiz kotada dakikada birkaç istek sınırı olabilir; video oluşturulurken kota dolarsa sistem bekleyip devam eder.</li></ol>';
-        echo '<table class="form-table"><tr><th>Anahtar</th><td><label><input type="checkbox" name="m_ortak" value="1"' . checked($a['m_ortak'], 1, false) . '> Yapay zekâ cevaplarındaki ücretsiz Gemini anahtarını kullan ' . ($gk ? '<span style="color:#008a20">(kayıtlı)</span>' : '<span style="color:#b32d2e">(girilmemiş)</span>') . '</label><br><input type="password" name="m_anahtar" class="regular-text" autocomplete="off" placeholder="' . ($a['m_anahtar'] ? 'Ayrı anahtar kayıtlı' : 'Ya da ayrı bir anahtar: AIza…') . '" style="margin-top:6px"></td></tr>';
+        echo '<table class="form-table"><tr><th>Anahtar</th><td><p style="margin:0 0 6px">Şu an kullanılan: <b>' . (self::m_anahtar($a) ? '…' . esc_html(substr(self::m_anahtar($a), -4)) . ($a['m_ortak'] ? ' (Soru-Cevap anahtarı)' : ' (ayrı anahtar)') : 'yok') . '</b></p><label><input type="checkbox" name="m_ortak" value="1"' . checked($a['m_ortak'], 1, false) . '> Yapay zekâ cevaplarındaki ücretsiz Gemini anahtarını kullan ' . ($gk ? '<span style="color:#008a20">(kayıtlı)</span>' : '<span style="color:#b32d2e">(girilmemiş)</span>') . '</label><br><input type="password" name="m_anahtar" class="regular-text" autocomplete="off" placeholder="' . ($a['m_anahtar'] ? 'Ayrı anahtar kayıtlı' : 'Ya da ayrı bir anahtar: AIza…') . '" style="margin-top:6px"></td></tr>';
         echo '<tr><th>Ses ve model</th><td><input name="m_ses" list="osc-mses" value="' . esc_attr($a['m_ses']) . '" style="width:160px"><datalist id="osc-mses"><option value="Kore">Kore (kadın, net)</option><option value="Charon">Charon (erkek, bilgilendirici)</option><option value="Puck">Puck (erkek, enerjik)</option><option value="Aoede">Aoede (kadın, akıcı)</option><option value="Fenrir">Fenrir (erkek, coşkulu)</option></datalist> <input name="m_model" value="' . esc_attr($a['m_model']) . '" class="regular-text"><p class="description">Model adı zamanla değişebilir; çalışmazsa Google AI Studio’daki güncel “TTS” model adını yazın.</p></td></tr></table></div>';
         echo '<p style="margin-top:16px"><button class="button button-primary" name="osc_video" value="kaydet">Kaydet</button> <button class="button" name="osc_video" value="test">Kaydet ve sesi dene</button></p></form>';
         echo '<h2>YouTube’a yükleme</h2><ol style="max-width:860px;line-height:1.7;margin-left:1.4em"><li>Bir online test sayfasını açın › sorunun üstündeki <b>🎬 Video</b> düğmesine basın.</li><li>Soruları ve biçimi seçin › <b>Videoyu oluştur</b>. Kayıt bitene kadar sekmeyi açık tutun.</li><li><b>Videoyu indir</b> › <a href="https://studio.youtube.com" target="_blank">YouTube Studio</a> › Oluştur › Video yükle. Hazır başlık ve açıklamayı “Kopyala” ile yapıştırın.</li></ol></div>';

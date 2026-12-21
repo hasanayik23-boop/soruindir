@@ -34,7 +34,7 @@
       return fetch(C.ajax, { method: 'POST', body: fd, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
         if (j && j.success) return fetch(j.data.url).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return actx.decodeAudioData(b); });
         var m = (j && j.data) || 'Seslendirme yapılamadı.';
-        if (/kota|429|limit|quota/i.test(m) && dene < 6) { dene++; ilerle && ilerle('Seslendirme kotası doldu, ' + (15 * dene) + ' sn bekleniyor…'); return new Promise(function (ok) { setTimeout(ok, 15000 * dene); }).then(iste); }
+        if (/kota doldu|429/i.test(m) && !/limit 0|ücretsiz kota yok/i.test(m) && dene < 6) { dene++; ilerle && ilerle('Seslendirme kotası doldu, ' + (15 * dene) + ' sn bekleniyor…'); return new Promise(function (ok) { setTimeout(ok, 15000 * dene); }).then(iste); }
         throw new Error(m);
       });
     }
