@@ -284,6 +284,7 @@ $sxd_tasi = trim(wp_strip_all_tags($sxd_ham)) !== ''
     && count(preg_split('/\s+/u', trim(wp_strip_all_tags($sxd_ham)), -1, PREG_SPLIT_NO_EMPTY)) <= 600;
 // yazılılarda okul adı alanı (Word belgesinde "……… ORTAOKULU" gibi bir yer varsa)
 $sxd_okul = class_exists('OSC_Okul') && !empty($sxd_on['docx']) && $sxd_url
+    && !preg_grep('/\.pdf$/i', (array) $sxd_on['dosyalar'])
     && strpos(mb_strtolower(strtr($sxd_title, array('I' => 'ı', 'İ' => 'i')), 'UTF-8'), 'yazılı') !== false;
 $sxd_okul_alan = $sxd_okul && OSC_Okul::alan_var($sxd_on['satir']);
 // kutudaki kısa başlık ("İndir", yıl gibi ekler atılır; dönem/ünite kısmı vurgulanır)
@@ -509,7 +510,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
                 <label for="sxd-okul-<?php echo $sxd_pid; ?>">🏫 Okulunun adını yaz, dosyaya otomatik işlenerek insin <em>isteğe bağlı</em></label>
                 <p class="sxd-okul-n"><?php echo $sxd_okul_alan ? 'Yazılının başındaki “……… Ortaokulu” kısmı senin okulunun adıyla dolu gelir.' : 'Okulunun adı yazılı kâğıdının en üstüne, ortalı ve kalın olarak eklenir.'; ?> Word’ü açıp tek tek düzeltmene gerek kalmaz, dosya doğrudan yazdırmaya hazır olur.</p>
                 <input type="text" id="sxd-okul-<?php echo $sxd_pid; ?>" name="okul" maxlength="60" placeholder="Örn. Atatürk" autocomplete="off" data-sxd-okul-ad>
-                <small><?php echo $sxd_okul_alan ? 'Sadece adı yaz (Ortaokulu, Lisesi kısmı dosyada var).' : 'Sadece adı yazman yeterli, Ortaokulu / Lisesi kısmı sınıfa göre eklenir.'; ?> Boş bırakırsan dosya olduğu gibi iner.<?php echo preg_grep('/\.pdf$/i', (array) $sxd_on['dosyalar']) ? ' Okul adı Word dosyasına işlenir, PDF değişmez.' : ''; ?> Yazdığın ad kaydedilmez.</small>
+                <small><?php echo $sxd_okul_alan ? 'Sadece adı yaz (Ortaokulu, Lisesi kısmı dosyada var).' : 'Sadece adı yazman yeterli, Ortaokulu / Lisesi kısmı sınıfa göre eklenir.'; ?> Boş bırakırsan dosya olduğu gibi iner. Yazdığın ad kaydedilmez.</small>
             </form>
             <?php endif; ?>
             <div class="sxd-ir">
