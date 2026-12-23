@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Online Soru Çöz Pro V20 (Tam Sürüm - Modern UI)
  * Description: PDF okuma sistemi, mobil manşet ve hiyerarşik kategori yapısı dahil tam sürüm. V22: gerçek sınav modu (optik form, sınava özel net, otomatik teslim, konu analizi), canlı sınıf, ödev linki ve öğretmen test ekleme.
- * Version: 22.1
+ * Version: 22.2
  * Author: Soruindir
  * Text Domain: soruindir.net
  */
@@ -12349,7 +12349,10 @@ class OSC_Okul {
             $veri = (string) file_get_contents($tmp); @unlink($tmp);
         } else { $veri = (string) file_get_contents($yol); }
         $dosya = sanitize_file_name(pathinfo($yol, PATHINFO_FILENAME) . ($say ? '-' . remove_accents($ad) : '') . '.' . $ext);
-        nocache_headers();
+        // başka bir dosyanın bastığı çıktı (ör. BOM karakteri) ZIP'i bozmasın
+        while (ob_get_level()) @ob_end_clean();
+        @ini_set('zlib.output_compression', 'Off');
+        nocache_headers(); header('X-LiteSpeed-Cache-Control: no-cache');
         header('Content-Type: ' . ($ext === 'zip' ? 'application/zip' : 'application/octet-stream'));
         header('Content-Disposition: attachment; filename="' . $dosya . '"');
         header('Content-Length: ' . strlen($veri));

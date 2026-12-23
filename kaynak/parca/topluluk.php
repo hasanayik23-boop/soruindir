@@ -1494,7 +1494,10 @@ class OSC_Okul {
             $veri = (string) file_get_contents($tmp); @unlink($tmp);
         } else { $veri = (string) file_get_contents($yol); }
         $dosya = sanitize_file_name(pathinfo($yol, PATHINFO_FILENAME) . ($say ? '-' . remove_accents($ad) : '') . '.' . $ext);
-        nocache_headers();
+        // başka bir dosyanın bastığı çıktı (ör. BOM karakteri) ZIP'i bozmasın
+        while (ob_get_level()) @ob_end_clean();
+        @ini_set('zlib.output_compression', 'Off');
+        nocache_headers(); header('X-LiteSpeed-Cache-Control: no-cache');
         header('Content-Type: ' . ($ext === 'zip' ? 'application/zip' : 'application/octet-stream'));
         header('Content-Disposition: attachment; filename="' . $dosya . '"');
         header('Content-Length: ' . strlen($veri));
