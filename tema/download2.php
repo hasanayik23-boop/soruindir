@@ -229,8 +229,8 @@ $sxd_onizle = function () use ($sxd_file, $sxd_url, $sxd_pid) {
     $var = $yol && @file_exists($yol);
     $anahtar = md5($sxd_url . '|' . ($var ? filemtime($yol) . '-' . filesize($yol) : 'yok'));
     $c = get_post_meta($sxd_pid, '_sxd_onizleme', true);
-    if (is_array($c) && isset($c['k'], $c['v']) && $c['k'] === $anahtar && (int) $c['v'] === 5) return $c;
-    $s = array('v' => 5, 'k' => $anahtar, 'satir' => array(), 'dosyalar' => array());
+    if (is_array($c) && isset($c['k'], $c['v']) && $c['k'] === $anahtar && (int) $c['v'] === 6) return $c;
+    $s = array('v' => 6, 'docx' => 0, 'k' => $anahtar, 'satir' => array(), 'dosyalar' => array());
     if ($var && class_exists('ZipArchive') && filesize($yol) < 80 * MB_IN_BYTES) {
         $docx = ''; $pdf = ''; $pdfi = -1; $ext = strtolower(pathinfo($yol, PATHINFO_EXTENSION));
         if ($ext === 'docx') $docx = (string) @file_get_contents($yol);
@@ -253,7 +253,7 @@ $sxd_onizle = function () use ($sxd_file, $sxd_url, $sxd_pid) {
         if ($docx !== '') {
             $tmp = tempnam(get_temp_dir(), 'sxd'); @file_put_contents($tmp, $docx); $d = new ZipArchive();
             if ($d->open($tmp) === true) {
-                $xml = (string) $d->getFromName('word/document.xml'); $d->close();
+                $xml = (string) $d->getFromName('word/document.xml'); $d->close(); $s['docx'] = 1;
                 $xml = preg_replace(array('#<w:tab[^>]*/>#', '#<w:br[^>]*/>#'), array(' ', ' '), $xml);
                 if (preg_match_all('#<w:p[ >].*?</w:p>#s', $xml, $m)) foreach ($m[0] as $p) {
                     $t = trim(preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($p), ENT_QUOTES | ENT_XML1, 'UTF-8')));
@@ -282,6 +282,10 @@ $sxd_tasi = trim(wp_strip_all_tags($sxd_ham)) !== ''
     && !preg_match('/<(iframe|script|table|form|video|audio|embed|object)\b|<!-- wp:(?!paragraph|heading|list)/i', $sxd_ham)
     && !preg_match('/' . get_shortcode_regex() . '/', $sxd_ham)
     && count(preg_split('/\s+/u', trim(wp_strip_all_tags($sxd_ham)), -1, PREG_SPLIT_NO_EMPTY)) <= 600;
+// yazılılarda okul adı alanı (Word belgesinde "……… ORTAOKULU" gibi bir yer varsa)
+$sxd_okul = class_exists('OSC_Okul') && !empty($sxd_on['docx']) && $sxd_url
+    && strpos(mb_strtolower(strtr($sxd_title, array('I' => 'ı', 'İ' => 'i')), 'UTF-8'), 'yazılı') !== false
+    && OSC_Okul::alan_var($sxd_on['satir']);
 // kutudaki kısa başlık ("İndir", yıl gibi ekler atılır; dönem/ünite kısmı vurgulanır)
 $sxd_kisa = trim(preg_replace(array('/\s*[|–—-]\s*soru\s*indir.*$/iu', '/\b20\d{2}\s*[-–\/]\s*20\d{2}\b|\b20\d{2}\b/u', '/\s+(indir|pdf|word|ücretsiz|online)\b/iu', '/\(\s*\)/'), ' ', $sxd_title));
 $sxd_kisa = trim(preg_replace('/\s+/u', ' ', $sxd_kisa), " -–|");
@@ -315,6 +319,12 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-solk { min-width:0; display:flex; flex-direction:column; gap:22px; }
     .sxd-solk .sxd-yg { width:270px; margin:8px auto 0; }
     .sxd-ir { display:flex; gap:10px; align-items:stretch; }
+    .sxd-okul { margin-top:16px; padding:12px 14px; border:1px dashed #B9C9E2; border-radius:14px; background:#F7FAFF; }
+    .sxd-okul label { display:block; margin-bottom:7px; font-size:14px; font-weight:700; color:var(--m); }
+    .sxd-okul label em { font-style:normal; font-weight:600; font-size:12px; color:var(--gri); margin-left:4px; }
+    .sxd-okul input[type=text] { width:100%; padding:11px 13px; border:1px solid #CBD5E1; border-radius:11px; background:#fff; font:inherit; font-size:15px; color:var(--m); }
+    .sxd-okul input[type=text]:focus { outline:none; border-color:var(--ana); box-shadow:0 0 0 3px rgba(30,90,168,.15); }
+    .sxd-okul small { display:block; margin-top:6px; font-size:12px; color:var(--gri); }
     .sxd-ir { margin-top:16px; }
     .sxd .sxd-ir .sxd-dl { flex:1; min-width:0; margin:0; padding:15px 16px 15px 22px; gap:12px; }
     .sxd-ir .sxd-dl > span { min-width:0; }
@@ -492,6 +502,14 @@ $sxd_yeni = time() < strtotime('2027-02-01');
             <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9051149436664884" data-ad-slot="4994562959" data-ad-format="auto" data-full-width-responsive="true"></ins>
             <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
             </div>
+            <?php if ($sxd_okul): ?>
+            <form class="sxd-okul" method="post" action="<?php echo esc_url($sxd_ajax); ?>" data-sxd-okul>
+                <input type="hidden" name="action" value="osc_okul_indir"><input type="hidden" name="pid" value="<?php echo $sxd_pid; ?>">
+                <label for="sxd-okul-<?php echo $sxd_pid; ?>">🏫 Okul adını dosyaya işle <em>isteğe bağlı</em></label>
+                <input type="text" id="sxd-okul-<?php echo $sxd_pid; ?>" name="okul" maxlength="60" placeholder="Örn. Atatürk" autocomplete="off" data-sxd-okul-ad>
+                <small>Sadece adı yaz, “Ortaokulu / Lisesi” kısmı dosyada zaten var. Yazdığın ad kaydedilmez.</small>
+            </form>
+            <?php endif; ?>
             <div class="sxd-ir">
             <?php if ($sxd_url): ?>
             <a class="sxd-dl" href="<?php echo esc_url($sxd_url); ?>" data-sxd-download rel="nofollow">
@@ -568,6 +586,17 @@ function tesekkurEt() { var b = document.querySelector('[data-sxd-thanks]'); if 
     box._sxdDownload = function () { post('indirme'); post('osc_track_download'); bump('indirme'); };
     var dl = box.querySelector('[data-sxd-download]');
     if (dl) dl.addEventListener('click', box._sxdDownload);
+    // okul adı yazıldıysa indirme, adı işlenmiş dosyayla yapılır
+    var of = box.querySelector('[data-sxd-okul]'), oa = of && of.querySelector('[data-sxd-okul-ad]');
+    if (of && oa) {
+        try { oa.value = localStorage.getItem('sxd_okul') || ''; } catch (e) {}
+        var ok = function () { return oa.value.replace(/\s+/g, ' ').trim(); };
+        var gonder = function () { try { localStorage.setItem('sxd_okul', ok()); } catch (e) {} of.submit(); };
+        box.addEventListener('click', function (e) { var a = e.target.closest && e.target.closest('[data-sxd-download]'); if (a && ok().length >= 2) { e.preventDefault(); gonder(); } }, true);
+        var d2b = document.querySelector('[data-sxd-download2]'); if (d2b) d2b.addEventListener('click', function (e) { if (ok().length >= 2) { e.preventDefault(); gonder(); } }, true);
+        of.addEventListener('submit', function (e) { if (ok().length < 2) { e.preventDefault(); return; } try { localStorage.setItem('sxd_okul', ok()); } catch (er) {} if (box._sxdDownload) box._sxdDownload(); });
+        oa.addEventListener('input', function () { if (!ok()) try { localStorage.removeItem('sxd_okul'); } catch (e) {} });
+    }
     var d2 = document.querySelector('[data-sxd-download2]'); if (d2) d2.addEventListener('click', box._sxdDownload);
     var bk = document.querySelector('[data-sxd-bk]'), on = box.querySelector('[data-sxd-on]');
     if (bk && on) {

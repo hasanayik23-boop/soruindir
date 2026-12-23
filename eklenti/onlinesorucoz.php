@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Online Soru Çöz Pro V20 (Tam Sürüm - Modern UI)
  * Description: PDF okuma sistemi, mobil manşet ve hiyerarşik kategori yapısı dahil tam sürüm. V22: gerçek sınav modu (optik form, sınava özel net, otomatik teslim, konu analizi), canlı sınıf, ödev linki ve öğretmen test ekleme.
- * Version: 22.0
+ * Version: 22.1
  * Author: Soruindir
  * Text Domain: soruindir.net
  */
@@ -12235,6 +12235,129 @@ class OSC_RM_Anahtar {
     }
 }
 OSC_RM_Anahtar::kur();
+}
+
+/* =====================================================================
+ * Okul adı: yazılı dosyalarında ziyaretçinin yazdığı okul adını
+ * ZIP içindeki Word belgelerinin ilgili yerine işleyip indirtir
+ * ===================================================================== */
+if (!class_exists('OSC_Okul')) {
+class OSC_Okul {
+    const TUR = '(?:(?:İMAM HATİP|İmam Hatip|ANADOLU|Anadolu|FEN|Fen|MESLEKİ VE TEKNİK ANADOLU|Mesleki ve Teknik Anadolu)\s+)?(?:ORTAOKULU|Ortaokulu|LİSESİ|Lisesi|İLKOKULU|İlkokulu|İLKÖĞRETİM OKULU|İlköğretim Okulu|OKULU|Okulu)';
+    static function kur() {
+        add_action('wp_ajax_osc_okul_indir', array(__CLASS__, 'indir'));
+        add_action('wp_ajax_nopriv_osc_okul_indir', array(__CLASS__, 'indir'));
+    }
+    // satırların birinde okul adı alanı var mı?
+    static function alan_var($satirlar) {
+        foreach ((array) $satirlar as $s) { $t = is_array($s) ? (string) $s[0] : (string) $s; if (self::eslesme($t)) return true; }
+        return false;
+    }
+    // [başlangıç baytı, uzunluk, tür] — tür: 'nokta' (……… ORTAOKULU) ya da 'ad' (YILI ATATÜRK ORTAOKULU)
+    static function eslesme($t) {
+        if (preg_match('/[\.…_]{3,}[\s\.…_]*(?=\s*' . self::TUR . ')/u', $t, $m, PREG_OFFSET_CAPTURE)) return array($m[0][1], strlen(rtrim($m[0][0])), 'nokta');
+        if (preg_match('/(?:YILI|Yılı|YILI\s*:)\s+\K[^\.…_\d][^\.…_]{1,60}?(?=\s+' . self::TUR . ')/u', $t, $m, PREG_OFFSET_CAPTURE)) return array($m[0][1], strlen($m[0][0]), 'ad');
+        return null;
+    }
+    static function buyuk($s) { return mb_strtoupper(strtr($s, array('i' => 'İ', 'ı' => 'I')), 'UTF-8'); }
+    static function temizle($ad) {
+        $ad = trim(preg_replace('/\s+/u', ' ', wp_strip_all_tags((string) $ad)));
+        $ad = preg_replace('/[^\p{L}\p{N} \.\'\-]/u', '', $ad);
+        $ad = trim(preg_replace('/\s+' . self::TUR . '\s*$/u', '', $ad));
+        $ad = trim(preg_replace('/\s+(ortaokulu|lisesi|ilkokulu|okulu)\s*$/iu', '', $ad));
+        return mb_substr($ad, 0, 60, 'UTF-8');
+    }
+    // bir Word XML'inde paragraf paragraf değiştirir (Word yazıyı parçalara bölse bile)
+    static function xml_isle($xml, $ad, &$say) {
+        if ($xml === '' || strpos($xml, '<w:t') === false) return $xml;
+        $d = new DOMDocument(); $eski = libxml_use_internal_errors(true);
+        if (!$d->loadXML($xml, LIBXML_NONET | LIBXML_PARSEHUGE)) { libxml_use_internal_errors($eski); return $xml; }
+        libxml_use_internal_errors($eski); $d->encoding = 'UTF-8';
+        $W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'; $deg = false;
+        foreach ($d->getElementsByTagNameNS($W, 'p') as $p) {
+            $tl = array(); foreach ($p->getElementsByTagNameNS($W, 't') as $t) $tl[] = $t;
+            if (!$tl) continue;
+            $tam = ''; foreach ($tl as $t) $tam .= $t->textContent;
+            $e = self::eslesme($tam); if (!$e) continue;
+            list($bas, $uz, $tur) = $e;
+            $ust = preg_replace('/[^\p{L}]/u', '', $tam); $buyuk = $ust !== '' && self::buyuk($ust) === $ust;
+            $yeni = $buyuk ? self::buyuk($ad) : $ad;
+            if ($tur === 'nokta' && isset($tam[$bas + $uz]) && !ctype_space($tam[$bas + $uz])) $yeni .= ' ';
+            $son = $bas + $uz; $pos = 0; $kondu = false;
+            foreach ($tl as $t) {
+                $x = $t->textContent; $n = strlen($x); $a = $pos; $b = $pos + $n; $pos = $b;
+                if ($b <= $bas || $a >= $son) continue;
+                $on = $a < $bas ? substr($x, 0, $bas - $a) : '';
+                $arka = $b > $son ? substr($x, $son - $a) : '';
+                $t->nodeValue = '';
+                $t->appendChild($d->createTextNode($on . ($kondu ? '' : $yeni) . $arka));
+                $t->setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+                $kondu = true;
+            }
+            if ($kondu) { $say++; $deg = true; }
+        }
+        return $deg ? $d->saveXML() : $xml;
+    }
+    static function docx_isle($veri, $ad, &$say) {
+        $tmp = tempnam(get_temp_dir(), 'osk'); file_put_contents($tmp, $veri);
+        $z = new ZipArchive(); $c = 0;
+        if ($z->open($tmp) === true) {
+            for ($i = 0; $i < $z->numFiles; $i++) {
+                $n = $z->getNameIndex($i);
+                if (!preg_match('#^word/(document|header\d*|footer\d*)\.xml$#', $n)) continue;
+                $x = (string) $z->getFromIndex($i); $y = self::xml_isle($x, $ad, $c);
+                if ($y !== $x) $z->addFromString($n, $y);
+            }
+            $z->close();
+        }
+        $say += $c; $out = $c ? (string) file_get_contents($tmp) : $veri; @unlink($tmp);
+        return $out;
+    }
+    static function yol($pid) {
+        $f = function_exists('get_field') ? get_field('boyut', $pid) : get_post_meta($pid, 'boyut', true);
+        $id = is_array($f) ? (int) ($f['ID'] ?? 0) : (is_numeric($f) ? (int) $f : 0);
+        if ($id && ($p = get_attached_file($id)) && file_exists($p)) return $p;
+        $url = is_array($f) ? (string) ($f['url'] ?? '') : (string) $f;
+        if ($url === '') return '';
+        $up = wp_upload_dir(); $b = preg_replace('#^https?:#', '', $up['baseurl']); $u = preg_replace('#^https?:#', '', strtok($url, '?'));
+        if (strpos($u, $b) !== 0) return '';
+        $p = realpath($up['basedir'] . rawurldecode(substr($u, strlen($b))));
+        return ($p && strpos($p, realpath($up['basedir'])) === 0 && is_file($p)) ? $p : '';
+    }
+    static function indir() {
+        $pid = absint($_POST['pid'] ?? 0); $ad = self::temizle(wp_unslash($_POST['okul'] ?? ''));
+        $geri = $pid ? get_permalink($pid) : home_url('/');
+        if (!$pid || get_post_status($pid) !== 'publish' || mb_strlen($ad, 'UTF-8') < 2) { wp_safe_redirect($geri); exit; }
+        // kötüye kullanım sınırı: IP başına 10 dakikada 20 indirme
+        $ip = md5((string) ($_SERVER['REMOTE_ADDR'] ?? '')); $k = 'osc_okul_' . $ip; $s = (int) get_transient($k);
+        if ($s >= 20) wp_die('Çok fazla deneme yaptın. Birkaç dakika sonra tekrar dene.', 'Soruindir', array('response' => 429, 'back_link' => true));
+        set_transient($k, $s + 1, 10 * MINUTE_IN_SECONDS);
+        $yol = self::yol($pid); if (!$yol || filesize($yol) > 60 * MB_IN_BYTES) { wp_safe_redirect($geri); exit; }
+        $ext = strtolower(pathinfo($yol, PATHINFO_EXTENSION)); $say = 0;
+        if ($ext === 'docx') { $veri = self::docx_isle((string) file_get_contents($yol), $ad, $say); }
+        elseif ($ext === 'zip' && class_exists('ZipArchive')) {
+            $tmp = tempnam(get_temp_dir(), 'osz'); copy($yol, $tmp); $z = new ZipArchive();
+            if ($z->open($tmp) === true) {
+                for ($i = 0; $i < $z->numFiles; $i++) {
+                    $st = $z->statIndex($i);
+                    if (!preg_match('/\.docx$/i', $st['name']) || $st['size'] > 30 * MB_IN_BYTES || strpos($st['name'], '__MACOSX') !== false) continue;
+                    $x = (string) $z->getFromIndex($i); $y = self::docx_isle($x, $ad, $say);
+                    if ($y !== $x) $z->addFromString($st['name'], $y);
+                }
+                $z->close();
+            }
+            $veri = (string) file_get_contents($tmp); @unlink($tmp);
+        } else { $veri = (string) file_get_contents($yol); }
+        $dosya = sanitize_file_name(pathinfo($yol, PATHINFO_FILENAME) . ($say ? '-' . remove_accents($ad) : '') . '.' . $ext);
+        nocache_headers();
+        header('Content-Type: ' . ($ext === 'zip' ? 'application/zip' : 'application/octet-stream'));
+        header('Content-Disposition: attachment; filename="' . $dosya . '"');
+        header('Content-Length: ' . strlen($veri));
+        header('X-Robots-Tag: noindex');
+        echo $veri; exit;
+    }
+}
+OSC_Okul::kur();
 }
 
 /* =====================================================================
