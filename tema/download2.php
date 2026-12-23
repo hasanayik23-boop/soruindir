@@ -507,10 +507,10 @@ $sxd_yeni = time() < strtotime('2027-02-01');
             <?php if ($sxd_okul): ?>
             <form class="sxd-okul" method="post" action="<?php echo esc_url($sxd_ajax); ?>" data-sxd-okul>
                 <input type="hidden" name="action" value="osc_okul_indir"><input type="hidden" name="pid" value="<?php echo $sxd_pid; ?>">
-                <label for="sxd-okul-<?php echo $sxd_pid; ?>">🏫 Okulunun adını yaz, dosyaya otomatik işlenerek insin <em>isteğe bağlı</em></label>
-                <p class="sxd-okul-n"><?php echo $sxd_okul_alan ? 'Yazılının başındaki okul adı senin okulunun adıyla değiştirilmiş olarak gelir.' : 'Okulunun adı yazılı kâğıdının en üstüne, ortalı ve kalın olarak eklenir.'; ?> Word’ü açıp tek tek düzeltmene gerek kalmaz, dosya doğrudan yazdırmaya hazır olur.</p>
-                <input type="text" id="sxd-okul-<?php echo $sxd_pid; ?>" name="okul" maxlength="80" placeholder="Örn. Mehmet Akif Ersoy İmam Hatip Ortaokulu" autocomplete="off" data-sxd-okul-ad>
-                <small>Okulunun tam adını yaz; dosyadaki okul adı tamamen silinip yerine yazdığın ad konur. Sadece “Atatürk” yazarsan Ortaokulu / Lisesi kısmı sınıfa göre eklenir. Boş bırakırsan dosya olduğu gibi iner. Yazdığın ad kaydedilmez.</small>
+                <label for="sxd-okul-<?php echo $sxd_pid; ?>">🏫 Okul adını yaz, dosyaya işlensin</label>
+                <p class="sxd-okul-n">Okulunun adı dosyaya yazılmış iner, düzeltmeden yazdırırsın.</p>
+                <input type="text" id="sxd-okul-<?php echo $sxd_pid; ?>" name="okul" maxlength="80" placeholder="Örn. Atatürk Ortaokulu" autocomplete="off" data-sxd-okul-ad>
+                <small>İsteğe bağlı. Boş bırakırsan dosya olduğu gibi iner.</small>
             </form>
             <?php endif; ?>
             <div class="sxd-ir">
