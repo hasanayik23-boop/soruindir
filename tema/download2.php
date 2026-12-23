@@ -351,7 +351,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-say dt { margin:0; }
     .sxd-bil { display:flex; flex-wrap:wrap; gap:6px 18px; padding:11px 20px; border-top:1px solid var(--cz); background:#FAFAF7; font-size:13px; color:#475569; }
     .sxd-bil b { color:var(--m); } .sxd-bil a { color:var(--ana) !important; font-weight:700; }
-    .sxd-ad { margin:0 22px 22px; padding:8px 14px 14px; min-height:120px; text-align:center; overflow:hidden; border:1px solid var(--cz); border-radius:14px; background:#F7F9FC; }
+    .sxd-ad { margin:16px 0 0; padding:8px 14px 14px; min-height:120px; text-align:center; overflow:hidden; border:1px solid var(--cz); border-radius:14px; background:#F7F9FC; }
     .sxd-ad > small { display:block; margin-bottom:6px; font-size:12px; font-weight:600; color:#94A3B8; }
     /* sohbet */
     .sxd-sh { margin-top:20px; padding:18px; border:1px solid var(--cz); border-radius:20px; background:#fff; box-shadow:var(--golge); }
@@ -395,7 +395,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
         .sxd-uc { grid-template-columns:1fr 1fr; } .sxd-uc > .sxd-pay { grid-column:1 / -1; }
         .sxd-say { grid-template-columns:1fr 1fr; } .sxd-say > div { padding:10px 14px; border-bottom:1px solid var(--cz); } .sxd-say > div:nth-child(2n) { border-right:0; } .sxd-say > div:nth-last-child(-n+2) { border-bottom:0; }
         .sxd-bil { padding:10px 14px; }
-        .sxd-ad { margin:0 14px 18px; }
+        .sxd-ad { margin:14px 0 0; }
         .sxd-sh { margin-top:16px; padding:16px 12px; border-radius:0; border-left:0; border-right:0; box-shadow:none; }
         .sxd-hz { margin-left:0; }
         .sxd-pay-m { right:auto; left:50%; transform:translateX(-50%); width:min(300px, calc(100vw - 30px)); }
@@ -420,6 +420,13 @@ $sxd_yeni = time() < strtotime('2027-02-01');
                 <?php if (!empty($sxd_cats)): ?><a href="<?php echo esc_url(get_category_link($sxd_cats[0]->term_id)); ?>">📂 <?php echo esc_html($sxd_cats[0]->name); ?></a><?php else: ?><span>📂 Dosya</span><?php endif; ?>
                 <span>📅 <?php echo esc_html(get_the_date('j F Y')); ?></span>
                 <span>👤 <?php echo esc_html($sxd_sender !== '' ? $sxd_sender : 'Soruindir'); ?></span>
+            </div>
+        <div class="sxd-ad">
+                <small>Reklam</small>
+                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9051149436664884" crossorigin="anonymous"></script>
+                <!-- Soruindir görüntülü esnek -->
+                <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9051149436664884" data-ad-slot="4994562959" data-ad-format="auto" data-full-width-responsive="true"></ins>
+                <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
             </div>
             <?php if ($sxd_url): ?>
             <a class="sxd-dl" href="<?php echo esc_url($sxd_url); ?>" data-sxd-download rel="nofollow">
@@ -447,13 +454,6 @@ $sxd_yeni = time() < strtotime('2027-02-01');
                 </div>
             </div>
         </div>
-    </div>
-    <div class="sxd-ad">
-        <small>Reklam</small>
-        <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9051149436664884" crossorigin="anonymous"></script>
-        <!-- Soruindir görüntülü esnek -->
-        <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9051149436664884" data-ad-slot="4994562959" data-ad-format="auto" data-full-width-responsive="true"></ins>
-        <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
     </div>
     <dl class="sxd-say">
         <div><dd data-sxd-count="indirme"><?php echo number_format_i18n($sxd_down); ?></dd><dt>indirme</dt></div>
