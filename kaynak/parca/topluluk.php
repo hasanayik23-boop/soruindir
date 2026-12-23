@@ -1292,3 +1292,92 @@ class OSC_Hiz {
 }
 OSC_Hiz::kur();
 }
+
+/* =====================================================================
+ * Rank Math: odak anahtar kelimeyi otomatik doldur
+ *  - Yeni yayımlanan içerikte boşsa başlıktan üretir (ikinci anahtar: kategori adı)
+ *  - Araçlar › Odak anahtar kelime: eski içerikleri toplu doldurma, önizleme
+ *  - Günlük görev: anahtar kelimesi boş kalan yayımlanmış içerikleri tamamlar
+ * ===================================================================== */
+if (!class_exists('OSC_RM_Anahtar')) {
+class OSC_RM_Anahtar {
+    const META = 'rank_math_focus_keyword';
+    public static function kur() {
+        add_action('wp_after_insert_post', array(__CLASS__, 'kayit'), 50, 4);
+        add_action('admin_menu', function () { add_management_page('Odak anahtar kelime', 'Odak anahtar kelime', 'manage_options', 'osc-rm-anahtar', array('OSC_RM_Anahtar', 'sayfa')); });
+        add_action('wp_ajax_osc_rm_toplu', array(__CLASS__, 'ajax_toplu'));
+        add_action('admin_init', array(__CLASS__, 'kaydet'));
+        add_action('osc_rm_gunluk', array(__CLASS__, 'gunluk'));
+        add_action('init', function () { if (!wp_next_scheduled('osc_rm_gunluk')) wp_schedule_event(time() + 900, 'daily', 'osc_rm_gunluk'); }, 42);
+    }
+    public static function ayar() { return wp_parse_args((array) get_option('osc_rm', array()), array('acik' => 1, 'kategori' => 1, 'turler' => array('post', 'page', 'osc_quiz', 'osc_soru'))); }
+    /** başlıktan odak anahtar kelime üret */
+    public static function uret($baslik) {
+        $t = html_entity_decode(wp_strip_all_tags((string) $baslik), ENT_QUOTES, 'UTF-8');
+        $t = preg_split('/\s+[|–—]\s+|\s+-\s+/u', $t)[0];
+        $t = preg_replace('/\([^)]*\)|\[[^\]]*\]/u', ' ', $t);
+        $t = preg_replace('/\b20\d{2}\s*[-–\/]\s*20\d{2}\b|\b20\d{2}\b/u', ' ', $t);
+        $t = mb_strtolower(strtr($t, array('İ' => 'i', 'I' => 'ı')), 'UTF-8');
+        $gur = array('indir', 'pdf', 'word', 'doc', 'docx', 'online', 'çöz', 'ücretsiz', 'yeni', 'güncel', 'tıkla', 'hemen', 'oku', 'yükle', 'dosyası', 'dosya', 'soruindir', 'soruindir.net');
+        $k = array_values(array_filter(preg_split('/[\s,;:!?"“”’\']+/u', $t), function ($w) use ($gur) { return $w !== '' && $w !== '-' && $w !== '–' && !in_array($w, $gur, true); }));
+        if (count($k) > 8) {
+            $bas = array('soruları', 'sorular', 'testi', 'test', 'sınavı', 'çalışması', 'kağıdı', 'kâğıdı', 'planı', 'programı', 'etkinliği', 'etkinlikleri', 'yazılı', 'yazılısı', 'denemesi', 'özeti', 'notları', 'dilekçesi', 'tutanağı', 'örneği');
+            $son = 8; for ($i = 7; $i < min(count($k), 12); $i++) if (in_array($k[$i], $bas, true)) { $son = $i + 1; break; }
+            $k = array_slice($k, 0, $son);
+        }
+        while ($k && (preg_match('/^\d+\.?$/u', end($k)) || in_array(end($k), array('ve', 'ile', 'için', 'de', 'da', 'bir', 'en', 'açık', 'ya', 'veya'), true))) array_pop($k);
+        return trim(implode(' ', $k), " .,-");
+    }
+    /** içerik için öneri: "birincil, kategori" */
+    public static function oneri($p) {
+        $p = get_post($p); if (!$p) return ''; $a = self::ayar(); $l = array(self::uret($p->post_title));
+        if ($a['kategori'] && $p->post_type === 'post') { $c = array_values(array_filter(get_the_category($p->ID), function ($x) { return (int) $x->term_id !== (int) get_option('default_category'); })); if ($c) { $k = self::uret($c[0]->name); if ($k && mb_strlen($k) > 3 && strpos($l[0], $k) === false && strpos($k, $l[0]) === false) $l[] = $k; } }
+        if ($p->post_type === 'osc_soru') { $d = (string) get_post_meta($p->ID, '_sc_ders', true); $s = (int) get_post_meta($p->ID, '_sc_sinif', true); if ($d) $l[] = mb_strtolower(($s ? $s . '. sınıf ' : '') . $d, 'UTF-8'); }
+        return implode(',', array_values(array_unique(array_filter($l, function ($x) { return mb_strlen($x, 'UTF-8') >= 3; }))));
+    }
+    private static function doldur($id, $uzerine = false) {
+        if (!$uzerine && trim((string) get_post_meta($id, self::META, true)) !== '') return false;
+        $o = self::oneri($id); if ($o === '') return false; update_post_meta($id, self::META, $o); return true;
+    }
+    public static function kayit($id, $p, $guncelleme, $once) {
+        $a = self::ayar(); if (!$a['acik'] || wp_is_post_revision($id) || !in_array($p->post_type, (array) $a['turler'], true) || !in_array($p->post_status, array('publish', 'future'), true)) return;
+        self::doldur($id);
+    }
+    private static function eksik_sorgu($limit = 0, $say = false) {
+        global $wpdb; $a = self::ayar(); $tur = "'" . implode("','", array_map('esc_sql', (array) $a['turler'])) . "'";
+        $s = "FROM {$wpdb->posts} p LEFT JOIN {$wpdb->postmeta} m ON m.post_id=p.ID AND m.meta_key='" . self::META . "' WHERE p.post_type IN ($tur) AND p.post_status='publish' AND (m.meta_id IS NULL OR m.meta_value='')";
+        return $say ? (int) $wpdb->get_var("SELECT COUNT(DISTINCT p.ID) $s") : $wpdb->get_col("SELECT DISTINCT p.ID $s ORDER BY p.ID DESC LIMIT " . (int) $limit);
+    }
+    public static function gunluk() { $a = self::ayar(); if (!$a['acik']) return; foreach (self::eksik_sorgu(500) as $id) self::doldur((int) $id); }
+    public static function ajax_toplu() {
+        if (!current_user_can('manage_options') || !check_ajax_referer('osc_rm', 'nonce', false)) wp_send_json_error('Yetkiniz yok.');
+        @set_time_limit(120); $n = 0; foreach (self::eksik_sorgu(400) as $id) if (self::doldur((int) $id)) $n++;
+        wp_send_json_success(array('yapilan' => $n, 'kalan' => self::eksik_sorgu(0, true)));
+    }
+    public static function kaydet() {
+        if (empty($_POST['osc_rm_kaydet']) || !current_user_can('manage_options')) return; check_admin_referer('osc_rm_ayar');
+        $tur = array_values(array_intersect(array_map('sanitize_key', (array) ($_POST['turler'] ?? array())), array('post', 'page', 'osc_quiz', 'osc_soru')));
+        update_option('osc_rm', array('acik' => empty($_POST['acik']) ? 0 : 1, 'kategori' => empty($_POST['kategori']) ? 0 : 1, 'turler' => $tur ?: array('post')), false);
+        wp_safe_redirect(admin_url('tools.php?page=osc-rm-anahtar&ok=1')); exit;
+    }
+    public static function sayfa() {
+        $a = self::ayar(); $eksik = self::eksik_sorgu(0, true); $rm = defined('RANK_MATH_VERSION') || class_exists('RankMath');
+        $adlar = array('post' => 'Yazılar (dosyalar)', 'page' => 'Sayfalar', 'osc_quiz' => 'Online testler', 'osc_soru' => 'Soru-Cevap soruları');
+        echo '<div class="wrap"><h1>🎯 Odak anahtar kelime (Rank Math)</h1>';
+        if (isset($_GET['ok'])) echo '<div class="notice notice-success"><p>Kaydedildi.</p></div>';
+        if (!$rm) echo '<div class="notice notice-warning"><p>Rank Math etkin görünmüyor; anahtar kelimeler yine kaydedilir ama Rank Math açılınca kullanılır.</p></div>';
+        echo '<p style="max-width:820px">Odak anahtar kelimesi boş olan içeriklerde, başlıktan otomatik bir anahtar kelime üretilir: “İndir, PDF, Online Çöz, 2026-2027” gibi ekler atılır, başlığın asıl kısmı alınır. Dosyalarda kategori adı ikinci anahtar kelime olarak eklenir. <b>Sizin elle yazdığınız anahtar kelimelere dokunulmaz.</b></p>';
+        echo '<form method="post">'; wp_nonce_field('osc_rm_ayar');
+        echo '<table class="form-table"><tr><th>Otomatik doldur</th><td><label><input type="checkbox" name="acik" value="1"' . checked($a['acik'], 1, false) . '> Yeni yayımlanan içeriklerde boşsa doldur (her gün eksik kalanlar da tamamlanır)</label></td></tr>';
+        echo '<tr><th>İçerik türleri</th><td>' . implode('<br>', array_map(function ($k, $v) use ($a) { return '<label><input type="checkbox" name="turler[]" value="' . $k . '"' . checked(in_array($k, (array) $a['turler'], true), true, false) . '> ' . esc_html($v) . '</label>'; }, array_keys($adlar), $adlar)) . '</td></tr>';
+        echo '<tr><th>İkinci anahtar kelime</th><td><label><input type="checkbox" name="kategori" value="1"' . checked($a['kategori'], 1, false) . '> Dosyalarda kategori adını ikinci anahtar kelime olarak ekle</label></td></tr></table>';
+        echo '<p><button class="button button-primary" name="osc_rm_kaydet" value="1">Kaydet</button></p></form>';
+        echo '<h2>Eski içerikler</h2><p>Odak anahtar kelimesi boş yayımlanmış içerik: <b id="osc-rm-kalan">' . number_format_i18n($eksik) . '</b></p>';
+        echo '<p><button class="button button-primary" id="osc-rm-bas"' . ($eksik ? '' : ' disabled') . '>Hepsini otomatik doldur</button> <span id="osc-rm-durum" style="margin-left:8px;font-weight:600"></span></p>';
+        $ornek = self::eksik_sorgu(12);
+        if ($ornek) { echo '<h3>Önizleme (ilk 12)</h3><table class="widefat striped" style="max-width:1000px"><thead><tr><th>Başlık</th><th>Üretilecek anahtar kelime</th></tr></thead><tbody>'; foreach ($ornek as $id) echo '<tr><td><a href="' . esc_url(get_edit_post_link($id)) . '">' . esc_html(get_the_title($id)) . '</a></td><td><code>' . esc_html(str_replace(',', ', ', self::oneri($id))) . '</code></td></tr>'; echo '</tbody></table>'; }
+        echo '<script>(function(){var b=document.getElementById("osc-rm-bas"),d=document.getElementById("osc-rm-durum"),k=document.getElementById("osc-rm-kalan"),top=0;if(!b)return;b.onclick=function(){b.disabled=true;(function adim(){var f=new FormData();f.append("action","osc_rm_toplu");f.append("nonce",' . wp_json_encode(wp_create_nonce('osc_rm')) . ');fetch(ajaxurl,{method:"POST",body:f,credentials:"same-origin"}).then(function(r){return r.json()}).then(function(j){if(!j.success){d.textContent=j.data||"Hata";b.disabled=false;return}top+=j.data.yapilan;k.textContent=j.data.kalan.toLocaleString("tr-TR");d.textContent=top.toLocaleString("tr-TR")+" içerik dolduruldu…";if(j.data.kalan>0&&j.data.yapilan>0)adim();else d.textContent="Bitti ✓ "+top.toLocaleString("tr-TR")+" içeriğe anahtar kelime eklendi.";}).catch(function(){d.textContent="Bağlantı hatası, tekrar deneyin.";b.disabled=false})})()}})();</script></div>';
+    }
+}
+OSC_RM_Anahtar::kur();
+}
