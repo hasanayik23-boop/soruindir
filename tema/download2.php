@@ -317,7 +317,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-ir .sxd-dl i { flex:0 0 46px; height:46px; }
     .sxd-ir .sxd-dl i svg { width:20px; height:20px; }
     .sxd-ir .sxd-missing { flex:1; margin:0; }
-    .sxd .sxd-ir .sxd-thx { flex:0 0 88px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:8px 4px; border:1px solid #F6D3DF; border-radius:16px; font:inherit; font-size:12.5px; font-weight:700; color:var(--m); cursor:pointer; transition:transform .12s; }
+    .sxd .sxd-ir .sxd-thx { flex:0 0 116px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:8px 4px; border:1px solid #F6D3DF; border-radius:16px; font:inherit; font-size:12.5px; font-weight:700; color:var(--m); cursor:pointer; transition:transform .12s; }
     .sxd .sxd-ir .sxd-thx:hover { transform:translateY(-1px); }
     .sxd .sxd-ir .sxd-thx svg { width:22px; height:22px; }
     /* gerçek kâğıt önizlemesi */
@@ -473,13 +473,13 @@ $sxd_yeni = time() < strtotime('2027-02-01');
             <div class="sxd-ir">
             <?php if ($sxd_url): ?>
             <a class="sxd-dl" href="<?php echo esc_url($sxd_url); ?>" data-sxd-download rel="nofollow">
-            <span><strong>Dosyayı indir</strong><small>Ücretsiz<span class="sxd-uz"> · üyelik gerekmez</span> · tek tık</small></span>
+            <span><strong>Dosyayı indir</strong><small>Ücretsiz · üyelik gerekmez</small></span>
             <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></i>
             </a>
             <?php else: ?>
             <p class="sxd-missing">Bu dosya şu an indirilemiyor. Kısa süre içinde yeniden eklenecek.</p>
             <?php endif; ?>
-            <button type="button" class="sxd-thx" data-sxd-thanks aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span data-sxd-thx-label>Teşekkür</span><em class="sxd-n" data-sxd-count="tesekkur"><?php echo number_format_i18n($sxd_thanks); ?></em></button>
+            <button type="button" class="sxd-thx" data-sxd-thanks aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span data-sxd-thx-label>Teşekkür Et</span><em class="sxd-n" data-sxd-count="tesekkur"><?php echo number_format_i18n($sxd_thanks); ?></em></button>
             </div>
             <div class="sxd-ad sxd-ad2">
             <small>Reklam</small>
