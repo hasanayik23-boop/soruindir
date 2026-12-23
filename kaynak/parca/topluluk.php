@@ -1443,7 +1443,23 @@ class OSC_Okul {
         }
         return $deg ? $d->saveXML() : $xml;
     }
-    static function docx_isle($veri, $ad, &$say) {
+    // okul adı alanı olmayan belgelere en üste ortalı, kalın bir satır ekler
+    static function basa_ekle($xml, $tam) {
+        $d = new DOMDocument(); $eski = libxml_use_internal_errors(true);
+        if (!$d->loadXML($xml, LIBXML_NONET | LIBXML_PARSEHUGE)) { libxml_use_internal_errors($eski); return $xml; }
+        libxml_use_internal_errors($eski); $d->encoding = 'UTF-8';
+        $W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+        $body = $d->getElementsByTagNameNS($W, 'body')->item(0); if (!$body) return $xml;
+        $p = $d->createElementNS($W, 'w:p'); $pp = $d->createElementNS($W, 'w:pPr');
+        $sp = $d->createElementNS($W, 'w:spacing'); $sp->setAttributeNS($W, 'w:after', '120'); $pp->appendChild($sp);
+        $jc = $d->createElementNS($W, 'w:jc'); $jc->setAttributeNS($W, 'w:val', 'center'); $pp->appendChild($jc); $p->appendChild($pp);
+        $r = $d->createElementNS($W, 'w:r'); $rp = $d->createElementNS($W, 'w:rPr'); $rp->appendChild($d->createElementNS($W, 'w:b'));
+        $sz = $d->createElementNS($W, 'w:sz'); $sz->setAttributeNS($W, 'w:val', '24'); $rp->appendChild($sz); $r->appendChild($rp);
+        $t = $d->createElementNS($W, 'w:t'); $t->appendChild($d->createTextNode(self::buyuk($tam))); $r->appendChild($t); $p->appendChild($r);
+        $body->insertBefore($p, $body->firstChild);
+        return $d->saveXML();
+    }
+    static function docx_isle($veri, $ad, &$say, $tam = '') {
         $tmp = tempnam(get_temp_dir(), 'osk'); file_put_contents($tmp, $veri);
         $z = new ZipArchive(); $c = 0;
         if ($z->open($tmp) === true) {
@@ -1453,10 +1469,22 @@ class OSC_Okul {
                 $x = (string) $z->getFromIndex($i); $y = self::xml_isle($x, $ad, $c);
                 if ($y !== $x) $z->addFromString($n, $y);
             }
+            if (!$c && $tam !== '' && ($x = (string) $z->getFromName('word/document.xml')) !== '') {
+                $y = self::basa_ekle($x, $tam); if ($y !== $x) { $z->addFromString('word/document.xml', $y); $c = 1; }
+            }
             $z->close();
         }
         $say += $c; $out = $c ? (string) file_get_contents($tmp) : $veri; @unlink($tmp);
         return $out;
+    }
+    // "Atatürk" → "Atatürk Ortaokulu" (türü başlıktaki sınıftan tahmin eder; yazılmışsa olduğu gibi kalır)
+    static function tam_ad($ham, $ad, $pid) {
+        $ham = trim(preg_replace('/\s+/u', ' ', preg_replace('/[^\p{L}\p{N} \.\'\-]/u', '', wp_strip_all_tags((string) $ham))));
+        if (preg_match('/\b(ortaokulu|lisesi|ilkokulu|okulu|kolej[i]?|koleji)\s*$/iu', $ham) || preg_match('/' . self::TUR . '\s*$/u', $ham)) return mb_substr($ham, 0, 80, 'UTF-8');
+        $t = mb_strtolower(strtr(get_the_title($pid), array('I' => 'ı', 'İ' => 'i')), 'UTF-8');
+        $sn = preg_match('/(\d{1,2})\s*\.?\s*sınıf/u', $t, $m) ? (int) $m[1] : 0;
+        $tur = $sn >= 9 ? 'Lisesi' : ($sn >= 1 && $sn <= 4 ? 'İlkokulu' : 'Ortaokulu');
+        return $ad . ' ' . $tur;
     }
     static function yol($pid) {
         $f = function_exists('get_field') ? get_field('boyut', $pid) : get_post_meta($pid, 'boyut', true);
@@ -1470,7 +1498,7 @@ class OSC_Okul {
         return ($p && strpos($p, realpath($up['basedir'])) === 0 && is_file($p)) ? $p : '';
     }
     static function indir() {
-        $pid = absint($_POST['pid'] ?? 0); $ad = self::temizle(wp_unslash($_POST['okul'] ?? ''));
+        $pid = absint($_POST['pid'] ?? 0); $ad = self::temizle(wp_unslash($_POST['okul'] ?? '')); $tam = self::tam_ad(wp_unslash($_POST['okul'] ?? ''), $ad, $pid);
         $geri = $pid ? get_permalink($pid) : home_url('/');
         if (!$pid || get_post_status($pid) !== 'publish' || mb_strlen($ad, 'UTF-8') < 2) { wp_safe_redirect($geri); exit; }
         // kötüye kullanım sınırı: IP başına 10 dakikada 20 indirme
@@ -1479,14 +1507,14 @@ class OSC_Okul {
         set_transient($k, $s + 1, 10 * MINUTE_IN_SECONDS);
         $yol = self::yol($pid); if (!$yol || filesize($yol) > 60 * MB_IN_BYTES) { wp_safe_redirect($geri); exit; }
         $ext = strtolower(pathinfo($yol, PATHINFO_EXTENSION)); $say = 0;
-        if ($ext === 'docx') { $veri = self::docx_isle((string) file_get_contents($yol), $ad, $say); }
+        if ($ext === 'docx') { $veri = self::docx_isle((string) file_get_contents($yol), $ad, $say, $tam); }
         elseif ($ext === 'zip' && class_exists('ZipArchive')) {
             $tmp = tempnam(get_temp_dir(), 'osz'); copy($yol, $tmp); $z = new ZipArchive();
             if ($z->open($tmp) === true) {
                 for ($i = 0; $i < $z->numFiles; $i++) {
                     $st = $z->statIndex($i);
                     if (!preg_match('/\.docx$/i', $st['name']) || $st['size'] > 30 * MB_IN_BYTES || strpos($st['name'], '__MACOSX') !== false) continue;
-                    $x = (string) $z->getFromIndex($i); $y = self::docx_isle($x, $ad, $say);
+                    $x = (string) $z->getFromIndex($i); $y = self::docx_isle($x, $ad, $say, $tam);
                     if ($y !== $x) $z->addFromString($st['name'], $y);
                 }
                 $z->close();

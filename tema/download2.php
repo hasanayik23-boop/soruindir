@@ -284,8 +284,8 @@ $sxd_tasi = trim(wp_strip_all_tags($sxd_ham)) !== ''
     && count(preg_split('/\s+/u', trim(wp_strip_all_tags($sxd_ham)), -1, PREG_SPLIT_NO_EMPTY)) <= 600;
 // yazılılarda okul adı alanı (Word belgesinde "……… ORTAOKULU" gibi bir yer varsa)
 $sxd_okul = class_exists('OSC_Okul') && !empty($sxd_on['docx']) && $sxd_url
-    && strpos(mb_strtolower(strtr($sxd_title, array('I' => 'ı', 'İ' => 'i')), 'UTF-8'), 'yazılı') !== false
-    && OSC_Okul::alan_var($sxd_on['satir']);
+    && strpos(mb_strtolower(strtr($sxd_title, array('I' => 'ı', 'İ' => 'i')), 'UTF-8'), 'yazılı') !== false;
+$sxd_okul_alan = $sxd_okul && OSC_Okul::alan_var($sxd_on['satir']);
 // kutudaki kısa başlık ("İndir", yıl gibi ekler atılır; dönem/ünite kısmı vurgulanır)
 $sxd_kisa = trim(preg_replace(array('/\s*[|–—-]\s*soru\s*indir.*$/iu', '/\b20\d{2}\s*[-–\/]\s*20\d{2}\b|\b20\d{2}\b/u', '/\s+(indir|pdf|word|ücretsiz|online)\b/iu', '/\(\s*\)/'), ' ', $sxd_title));
 $sxd_kisa = trim(preg_replace('/\s+/u', ' ', $sxd_kisa), " -–|");
@@ -324,6 +324,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-okul label em { font-style:normal; font-weight:600; font-size:12px; color:var(--gri); margin-left:4px; }
     .sxd-okul input[type=text] { width:100%; padding:11px 13px; border:1px solid #CBD5E1; border-radius:11px; background:#fff; font:inherit; font-size:15px; color:var(--m); }
     .sxd-okul input[type=text]:focus { outline:none; border-color:var(--ana); box-shadow:0 0 0 3px rgba(30,90,168,.15); }
+    .sxd-okul-n { margin:-2px 0 9px; font-size:13.5px; line-height:1.5; color:#4A5468; }
     .sxd-okul small { display:block; margin-top:6px; font-size:12px; color:var(--gri); }
     .sxd-ir { margin-top:16px; }
     .sxd .sxd-ir .sxd-dl { flex:1; min-width:0; margin:0; padding:15px 16px 15px 22px; gap:12px; }
@@ -505,9 +506,10 @@ $sxd_yeni = time() < strtotime('2027-02-01');
             <?php if ($sxd_okul): ?>
             <form class="sxd-okul" method="post" action="<?php echo esc_url($sxd_ajax); ?>" data-sxd-okul>
                 <input type="hidden" name="action" value="osc_okul_indir"><input type="hidden" name="pid" value="<?php echo $sxd_pid; ?>">
-                <label for="sxd-okul-<?php echo $sxd_pid; ?>">🏫 Okul adını dosyaya işle <em>isteğe bağlı</em></label>
+                <label for="sxd-okul-<?php echo $sxd_pid; ?>">🏫 Okulunun adını yaz, dosyaya otomatik işlenerek insin <em>isteğe bağlı</em></label>
+                <p class="sxd-okul-n"><?php echo $sxd_okul_alan ? 'Yazılının başındaki “……… Ortaokulu” kısmı senin okulunun adıyla dolu gelir.' : 'Okulunun adı yazılı kâğıdının en üstüne, ortalı ve kalın olarak eklenir.'; ?> Word’ü açıp tek tek düzeltmene gerek kalmaz, dosya doğrudan yazdırmaya hazır olur.</p>
                 <input type="text" id="sxd-okul-<?php echo $sxd_pid; ?>" name="okul" maxlength="60" placeholder="Örn. Atatürk" autocomplete="off" data-sxd-okul-ad>
-                <small>Sadece adı yaz, “Ortaokulu / Lisesi” kısmı dosyada zaten var. Yazdığın ad kaydedilmez.</small>
+                <small><?php echo $sxd_okul_alan ? 'Sadece adı yaz (Ortaokulu, Lisesi kısmı dosyada var).' : 'Sadece adı yazman yeterli, Ortaokulu / Lisesi kısmı sınıfa göre eklenir.'; ?> Boş bırakırsan dosya olduğu gibi iner.<?php echo preg_grep('/\.pdf$/i', (array) $sxd_on['dosyalar']) ? ' Okul adı Word dosyasına işlenir, PDF değişmez.' : ''; ?> Yazdığın ad kaydedilmez.</small>
             </form>
             <?php endif; ?>
             <div class="sxd-ir">
