@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Online Soru Çöz Pro V20 (Tam Sürüm - Modern UI)
  * Description: PDF okuma sistemi, mobil manşet ve hiyerarşik kategori yapısı dahil tam sürüm. V22: gerçek sınav modu (optik form, sınava özel net, otomatik teslim, konu analizi), canlı sınıf, ödev linki ve öğretmen test ekleme.
- * Version: 22.4
+ * Version: 22.5
  * Author: Soruindir
  * Text Domain: soruindir.net
  */
@@ -12248,6 +12248,29 @@ class OSC_Okul {
     static function kur() {
         add_action('wp_ajax_osc_okul_indir', array(__CLASS__, 'indir'));
         add_action('wp_ajax_nopriv_osc_okul_indir', array(__CLASS__, 'indir'));
+        add_action('wp_dashboard_setup', array(__CLASS__, 'pano'));
+    }
+    public static $ustte = false;
+    // kullanım sayacı (okul adları kaydedilmez, yalnız sayılar tutulur)
+    static function say($pid, $tur) {
+        $s = get_option('osc_okul_sayac'); if (!is_array($s)) $s = array('top' => 0, 'yerine' => 0, 'ustte' => 0, 'ay' => array(), 'dosya' => array());
+        $s['top']++; $s[$tur] = (int) ($s[$tur] ?? 0) + 1;
+        $ay = wp_date('Y-m'); $s['ay'][$ay] = (int) ($s['ay'][$ay] ?? 0) + 1; $s['ay'] = array_slice($s['ay'], -12, 12, true);
+        $s['dosya'][$pid] = (int) ($s['dosya'][$pid] ?? 0) + 1; arsort($s['dosya']); $s['dosya'] = array_slice($s['dosya'], 0, 50, true);
+        update_option('osc_okul_sayac', $s, false);
+    }
+    // Yönetim paneli ana sayfasında yalnız yöneticilerin gördüğü kutu
+    static function pano() {
+        if (!current_user_can('manage_options')) return;
+        wp_add_dashboard_widget('osc_okul_pano', '🏫 Okul adıyla indirme', function () {
+            $s = get_option('osc_okul_sayac'); $s = is_array($s) ? $s : array('top' => 0, 'yerine' => 0, 'ustte' => 0, 'ay' => array(), 'dosya' => array());
+            $ay = wp_date('Y-m');
+            echo '<p style="font-size:14px">Toplam <b style="font-size:20px">' . number_format_i18n($s['top']) . '</b> indirme · Bu ay <b>' . number_format_i18n((int) ($s['ay'][$ay] ?? 0)) . '</b></p>';
+            echo '<p style="color:#555">Dosyadaki okul adının yerine yazılan: <b>' . number_format_i18n((int) $s['yerine']) . '</b> · Okul adı bulunamayıp en üste eklenen: <b>' . number_format_i18n((int) $s['ustte']) . '</b></p>';
+            if ($s['ay']) { echo '<table class="widefat striped" style="margin:8px 0"><tbody>'; foreach (array_reverse($s['ay'], true) as $k => $v) echo '<tr><td>' . esc_html(date_i18n('F Y', strtotime($k . '-01'))) . '</td><td style="text-align:right"><b>' . number_format_i18n($v) . '</b></td></tr>'; echo '</tbody></table>'; }
+            if ($s['dosya']) { echo '<p style="margin:12px 0 4px"><b>En çok kullanılan dosyalar</b></p><ol style="margin:0 0 0 18px">'; foreach (array_slice($s['dosya'], 0, 5, true) as $id => $v) echo '<li><a href="' . esc_url(get_permalink($id)) . '" target="_blank">' . esc_html(get_the_title($id)) . '</a> — ' . number_format_i18n($v) . '</li>'; echo '</ol>'; }
+            echo '<p style="color:#888;font-size:12px;margin-top:10px">Yazılan okul adları kaydedilmez, yalnız sayılar tutulur. Bu kutuyu sadece yöneticiler görür.</p>';
+        });
     }
     // satırların birinde okul adı alanı var mı?
     static function alan_var($satirlar) {
@@ -12332,7 +12355,7 @@ class OSC_Okul {
                 if ($y !== $x) $z->addFromString($n, $y);
             }
             if (!$c && $tam !== '' && ($x = (string) $z->getFromName('word/document.xml')) !== '') {
-                $y = self::basa_ekle($x, $tam); if ($y !== $x) { $z->addFromString('word/document.xml', $y); $c = 1; }
+                $y = self::basa_ekle($x, $tam); if ($y !== $x) { $z->addFromString('word/document.xml', $y); $c = 1; self::$ustte = true; }
             }
             $z->close();
         }
@@ -12384,6 +12407,7 @@ class OSC_Okul {
             $veri = (string) file_get_contents($tmp); @unlink($tmp);
         } else { $veri = (string) file_get_contents($yol); }
         $dosya = sanitize_file_name(pathinfo($yol, PATHINFO_FILENAME) . ($say ? '-' . remove_accents($ad) : '') . '.' . $ext);
+        if ($say) self::say($pid, self::$ustte ? 'ustte' : 'yerine');
         // başka bir dosyanın bastığı çıktı (ör. BOM karakteri) ZIP'i bozmasın
         while (ob_get_level()) @ob_end_clean();
         @ini_set('zlib.output_compression', 'Off');
