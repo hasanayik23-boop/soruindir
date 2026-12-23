@@ -276,6 +276,12 @@ $sxd_cevap = (bool) preg_match('/cevap|yanıt anahtar/iu', $sxd_title . ' ' . im
 $sxd_acik = isset($sxs_summary) ? (string) $sxs_summary : '';
 if ($sxd_acik === '' && function_exists('sxs_auto_summary') && function_exists('sxs_auto_facts')) $sxd_acik = (string) sxs_auto_summary(sxs_auto_facts(get_post($sxd_pid)));
 if ($sxd_acik === '') $sxd_acik = 'Bu sayfada <strong>' . esc_html($sxd_title) . '</strong> yer alıyor. ' . esc_html(trim(($sxd_type !== '' ? $sxd_type . ' biçiminde' : '') . ($sxd_size !== '' ? ' ve ' . $sxd_size . ' boyutundaki' : ''))) . ' dosyayı ücretsiz indirip yazdırabilirsin.';
+// gönderenin yazdığı açıklama: sade metinse kutuya taşınır (kısa kodlu, tablolu, videolu içerikler yerinde kalır)
+$sxd_ham = (string) get_post_field('post_content', $sxd_pid);
+$sxd_tasi = trim(wp_strip_all_tags($sxd_ham)) !== ''
+    && !preg_match('/<(iframe|script|table|form|video|audio|embed|object)\b|<!-- wp:(?!paragraph|heading|list)/i', $sxd_ham)
+    && !preg_match('/' . get_shortcode_regex() . '/', $sxd_ham)
+    && count(preg_split('/\s+/u', trim(wp_strip_all_tags($sxd_ham)), -1, PREG_SPLIT_NO_EMPTY)) <= 600;
 // kutudaki kısa başlık ("İndir", yıl gibi ekler atılır; dönem/ünite kısmı vurgulanır)
 $sxd_kisa = trim(preg_replace(array('/\s*[|–—-]\s*soru\s*indir.*$/iu', '/\b20\d{2}\s*[-–\/]\s*20\d{2}\b|\b20\d{2}\b/u', '/\s+(indir|pdf|word|ücretsiz|online)\b/iu', '/\(\s*\)/'), ' ', $sxd_title));
 $sxd_kisa = trim(preg_replace('/\s+/u', ' ', $sxd_kisa), " -–|");
@@ -338,6 +344,17 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-sag h2 em { font-style:normal; color:var(--ana); }
     .sxd-acik { margin:0; font-size:16px; line-height:1.65; color:#4A5468; }
     .sxd-acik strong, .sxd-acik b { color:var(--m); font-weight:700; }
+    .sxd-acik-k { position:relative; max-height:192px; overflow:hidden; }
+    .sxd-acik-k.acik { max-height:none; }
+    .sxd-acik-k.uzun:not(.acik)::after { content:''; position:absolute; left:0; right:0; bottom:0; height:64px; background:linear-gradient(rgba(255,255,255,0),#fff); pointer-events:none; }
+    .sxd-devam { margin-top:6px; padding:0; border:0; background:none; font:inherit; font-size:14px; font-weight:700; color:var(--ana); cursor:pointer; }
+    .sxd-devam[hidden], .sxd-not[hidden] { display:none !important; }
+    .sxd-not { margin-top:12px; padding:12px 14px; border-left:3px solid var(--ana); border-radius:0 12px 12px 0; background:var(--krem); font-size:15px; line-height:1.6; color:#4A5468; }
+    .sxd-not-b { display:block; margin-bottom:4px; font-size:13px; color:var(--m); }
+    .sxd-not p { margin:0 0 8px; } .sxd-not p:last-child { margin:0; } .sxd-not img { max-width:100%; height:auto; border-radius:8px; }
+    .sxd-not h2, .sxd-not h3, .sxd-not h4 { margin:10px 0 6px; font-size:16px; color:var(--m); }
+    .sxd-not ul, .sxd-not ol { margin:0 0 8px; padding-left:20px; }
+    .sxs-body:has(.sxd-dis.sxd-tasi) > .sxs-prose { display:none !important; }
     .sxs-body:has(.sxd-dis) > .sxs-summary { display:none !important; }
     .sxd-et { display:flex; flex-wrap:wrap; gap:7px; margin-top:14px; }
     .sxd-et > * { font-size:12.5px; font-weight:700; padding:5px 11px; border:1px solid var(--cz); border-radius:9px; background:#fff; }
@@ -411,6 +428,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
         .sxd-solk .sxd-yg { width:210px; height:250px; }
         .sxd-solk { gap:20px; }
         .sxd-uz { display:none; }
+        .sxd-acik-k { max-height:215px; }
         .sxd-sag h2 { font-size:23px; }
         .sxd-say > div { padding:8px 10px; } .sxd-say dd { font-size:16px; }
         .sxd-bil { padding:10px 14px; }
@@ -421,7 +439,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     @media (prefers-reduced-motion: reduce) { .sxd-dis * { transition:none !important; } }
 </style>
 
-<div class="sxd-dis">
+<div class="sxd-dis<?php echo $sxd_tasi ? ' sxd-tasi' : ''; ?>">
 <section class="sxd" aria-label="Dosya indirme" data-sxd data-pid="<?php echo $sxd_pid; ?>" data-ajax="<?php echo esc_url($sxd_ajax); ?>">
     <div class="sxd-gv">
         <div class="sxd-solk">
@@ -451,7 +469,11 @@ $sxd_yeni = time() < strtotime('2027-02-01');
         </div>
         </div>
         <div class="sxd-sag">
-            <p class="sxd-acik"><?php echo wp_kses($sxd_acik, array('strong' => array(), 'b' => array(), 'em' => array())); ?></p>
+            <div class="sxd-acik-k" data-sxd-acik>
+                <p class="sxd-acik"><?php echo wp_kses($sxd_acik, array('strong' => array(), 'b' => array(), 'em' => array())); ?></p>
+                <?php if ($sxd_tasi): ?><div class="sxd-not" data-sxd-not hidden><b class="sxd-not-b">📝 Gönderenin açıklaması</b></div><?php endif; ?>
+            </div>
+            <button type="button" class="sxd-devam" data-sxd-devam hidden>Devamını oku <span aria-hidden="true">▾</span></button>
             <div class="sxd-et">
                 <?php if (!empty($sxd_cats)): ?><a href="<?php echo esc_url(get_category_link($sxd_cats[0]->term_id)); ?>">📂 <?php echo esc_html($sxd_cats[0]->name); ?></a><?php else: ?><span>📂 Dosya</span><?php endif; ?>
                 <span>📅 <?php echo esc_html(get_the_date('j F Y')); ?></span>
@@ -557,6 +579,18 @@ function tesekkurEt() { var b = document.querySelector('[data-sxd-thanks]'); if 
         if (b.dataset.sxdGit === 'thx') { thx.scrollIntoView({ behavior: 'smooth', block: 'center' }); thx.click(); }
         else { e.stopPropagation(); var p = document.querySelector('[data-sxd-pay]'); if (p) { p.scrollIntoView({ behavior: 'smooth', block: 'center' }); p.classList.add('acik'); } }
     }); });
+    // gönderenin açıklamasını kutuya taşı, uzunsa "Devamını oku"
+    var ak = box.querySelector('[data-sxd-acik]'), dv = box.querySelector('[data-sxd-devam]'), not = box.querySelector('[data-sxd-not]');
+    if (not) {
+        var dis = box.closest('.sxd-dis'), gv = dis && dis.closest('.sxs-body'), pr = gv && gv.querySelector(':scope > .sxs-prose');
+        if (pr && pr.textContent.trim()) { while (pr.firstChild) not.appendChild(pr.firstChild); not.hidden = false; pr.remove(); }
+        else if (dis) dis.classList.remove('sxd-tasi');
+    }
+    if (ak && dv) {
+        var olc = function () { var u = ak.scrollHeight > ak.clientHeight + 8; ak.classList.toggle('uzun', u); if (!ak.classList.contains('acik')) dv.hidden = !u; };
+        olc(); window.addEventListener('load', olc);
+        dv.addEventListener('click', function () { var a = ak.classList.toggle('acik'); dv.firstChild.nodeValue = a ? 'Daha az göster ' : 'Devamını oku '; dv.lastChild.textContent = a ? '▴' : '▾'; if (!a) { olc(); ak.scrollIntoView({ block: 'nearest' }); } });
+    }
     var yn = document.querySelector('[data-sxd-yeni]');
     if (yn) { try { if (localStorage.getItem('sxd_forum_gordu') === '1') yn.remove(); } catch (e) {}
         var fb = document.querySelector('.sxd-forum'); if (fb) fb.addEventListener('click', function () { try { localStorage.setItem('sxd_forum_gordu', '1'); } catch (e) {} }); }
