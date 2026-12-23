@@ -55,6 +55,162 @@ $sxd_ajax = admin_url('admin-ajax.php');
 ?>
 <?php
 /* ---------- v4: poster tasarımı, ZIP içinden gerçek önizleme ---------- */
+if (!class_exists('SXD_Pdf')) {
+    // PDF'nin ilk sayfasındaki yazıyı satır satır çıkarır (ek kütüphane gerekmez)
+    class SXD_Pdf {
+        private $o = array(); private $ham = '';
+        static function satirlar($veri, $max = 16) { $p = new self(); return $p->oku((string) $veri, $max); }
+        private function ac($s, $d) {
+            if (preg_match('#/Filter\s*/FlateDecode|/Filter\s*\[\s*/FlateDecode\s*\]#', $d)) { $r = @gzuncompress($s); if ($r === false) $r = @gzinflate(substr($s, 2)); return $r === false ? '' : $r; }
+            return preg_match('#/Filter#', $d) ? '' : $s;
+        }
+        private function nesneler() {
+            if (!preg_match_all('#(?<![0-9])(\d+)\s+(\d+)\s+obj\b#', $this->ham, $m, PREG_OFFSET_CAPTURE)) return;
+            foreach ($m[1] as $i => $n) {
+                $bas = $m[0][$i][1] + strlen($m[0][$i][0]); $son = strpos($this->ham, 'endobj', $bas); if ($son === false) $son = strlen($this->ham);
+                $g = substr($this->ham, $bas, $son - $bas); $d = $g; $s = null;
+                if (($k = strpos($g, 'stream')) !== false) {
+                    $d = substr($g, 0, $k); $sb = $k + 6; if (substr($g, $sb, 2) === "\r\n") $sb += 2; elseif ($g[$sb] === "\n" || $g[$sb] === "\r") $sb++;
+                    $len = preg_match('#/Length\s+(\d+)(?!\s+\d+\s+R)#', $d, $lm) ? (int) $lm[1] : -1;
+                    $s = $len > 0 ? substr($g, $sb, $len) : substr($g, $sb, max(0, strrpos($g, 'endstream') - $sb));
+                }
+                $this->o[(int) $n[0]] = array($d, $s);
+            }
+            // nesne akışları (Word'ün yeni PDF'leri)
+            foreach ($this->o as $no => $x) {
+                if ($x[1] === null || strpos($x[0], '/ObjStm') === false) continue;
+                $a = $this->ac($x[1], $x[0]); $ilk = preg_match('#/First\s+(\d+)#', $x[0], $f) ? (int) $f[1] : 0; $say = preg_match('#/N\s+(\d+)#', $x[0], $f) ? (int) $f[1] : 0;
+                $b = preg_split('/\s+/', trim(substr($a, 0, $ilk)));
+                for ($i = 0; $i < $say; $i++) {
+                    $nn = (int) ($b[$i * 2] ?? 0); $of = (int) ($b[$i * 2 + 1] ?? 0); $sn = isset($b[$i * 2 + 3]) ? (int) $b[$i * 2 + 3] : strlen($a) - $ilk;
+                    if ($nn && !isset($this->o[$nn])) $this->o[$nn] = array(substr($a, $ilk + $of, $sn - $of), null);
+                }
+            }
+        }
+        private function r($d, $anahtar) { return preg_match('#/' . $anahtar . '\s+(\d+)\s+\d+\s+R#', $d, $m) ? (int) $m[1] : 0; }
+        private function sozluk($d, $anahtar) {
+            if ($r = $this->r($d, $anahtar)) return $this->o[$r][0] ?? '';
+            if (($k = strpos($d, '/' . $anahtar)) === false) return '';
+            $k = strpos($d, '<<', $k); if ($k === false) return '';
+            $der = 0; $n = strlen($d);
+            for ($i = $k; $i < $n - 1; $i++) { if ($d[$i] === '<' && $d[$i + 1] === '<') { $der++; $i++; } elseif ($d[$i] === '>' && $d[$i + 1] === '>') { $der--; $i++; if (!$der) return substr($d, $k, $i - $k + 1); } }
+            return '';
+        }
+        private function ilk_sayfa() {
+            $kok = 0; foreach ($this->o as $no => $x) if (preg_match('#/Type\s*/Pages\b#', $x[0]) && !preg_match('#/Parent\s+\d#', $x[0])) { $kok = $no; break; }
+            for ($j = 0; $kok && $j < 20; $j++) {
+                $d = $this->o[$kok][0];
+                if (preg_match('#/Type\s*/Page\b#', $d)) return $kok;
+                if (!preg_match('#/Kids\s*\[\s*(\d+)\s+\d+\s+R#', $d, $m)) break; $kok = (int) $m[1];
+            }
+            foreach ($this->o as $no => $x) if (preg_match('#/Type\s*/Page\b#', $x[0])) return $no;
+            return 0;
+        }
+        private function cmap($no) {
+            $x = $this->o[$no] ?? null; if (!$x || $x[1] === null) return array(array(), 1);
+            $c = $this->ac($x[1], $x[0]); $h = array(); $bay = 1;
+            if (preg_match('#begincodespacerange\s*<([0-9a-fA-F]+)>#', $c, $m)) $bay = max(1, strlen($m[1]) >> 1);
+            $u = function ($hx) { $b = @hex2bin(strlen($hx) % 2 ? '0' . $hx : $hx); return $b === false ? '' : (string) @mb_convert_encoding($b, 'UTF-8', 'UTF-16BE'); };
+            if (preg_match_all('#beginbfchar(.*?)endbfchar#s', $c, $bl)) foreach ($bl[1] as $b) if (preg_match_all('#<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]*)>#', $b, $mm, PREG_SET_ORDER)) foreach ($mm as $e) $h[hexdec($e[1])] = $u($e[2]);
+            if (preg_match_all('#beginbfrange(.*?)endbfrange#s', $c, $bl)) foreach ($bl[1] as $b) {
+                if (preg_match_all('#<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(<[0-9a-fA-F]+>|\[[^\]]*\])#', $b, $mm, PREG_SET_ORDER)) foreach ($mm as $e) {
+                    $a = hexdec($e[1]); $z = min(hexdec($e[2]), $a + 2000);
+                    if ($e[3][0] === '[') { preg_match_all('#<([0-9a-fA-F]+)>#', $e[3], $l); foreach ($l[1] as $i => $v) $h[$a + $i] = $u($v); }
+                    else { $v = hexdec(trim($e[3], '<>')); for ($k = $a; $k <= $z; $k++) $h[$k] = (string) @mb_convert_encoding(pack('n', $v + $k - $a), 'UTF-8', 'UTF-16BE'); }
+                }
+            }
+            return array($h, $bay);
+        }
+        private function yazi($b, $f) {
+            if ($f && $f['h']) { $s = ''; $n = strlen($b); for ($i = 0; $i + $f['b'] <= $n; $i += $f['b']) { $k = $f['b'] === 2 ? (ord($b[$i]) << 8) | ord($b[$i + 1]) : ord($b[$i]); $s .= $f['h'][$k] ?? ''; } return $s; }
+            if (substr($b, 0, 2) === "\xFE\xFF") return (string) @mb_convert_encoding(substr($b, 2), 'UTF-8', 'UTF-16BE');
+            return (string) @mb_convert_encoding($b, 'UTF-8', 'Windows-1254');
+        }
+        private function dizgi($s, &$i) {
+            $n = strlen($s);
+            if ($s[$i] === '<') { $j = strpos($s, '>', $i); $hx = preg_replace('/\s+/', '', substr($s, $i + 1, $j - $i - 1)); $i = $j + 1; return (string) @hex2bin(strlen($hx) % 2 ? $hx . '0' : $hx); }
+            $o = ''; $der = 1; $i++;
+            while ($i < $n) {
+                $c = $s[$i++];
+                if ($c === '\\') { $c = $s[$i++] ?? '';
+                    $es = array('n' => "\n", 'r' => "\r", 't' => "\t", 'b' => "\x08", 'f' => "\f");
+                    if (isset($es[$c])) $o .= $es[$c];
+                    elseif ($c >= '0' && $c <= '7') { $oc = $c; while (strlen($oc) < 3 && isset($s[$i]) && $s[$i] >= '0' && $s[$i] <= '7') $oc .= $s[$i++]; $o .= chr(octdec($oc) & 255); }
+                    elseif ($c === "\r" || $c === "\n") { if ($c === "\r" && ($s[$i] ?? '') === "\n") $i++; }
+                    else $o .= $c;
+                } elseif ($c === '(') { $der++; $o .= $c; } elseif ($c === ')') { if (!--$der) break; $o .= $c; } else $o .= $c;
+            }
+            return $o;
+        }
+        function oku($veri, $max) {
+            $this->ham = $veri; if (strncmp($veri, '%PDF', 4) !== 0) return array();
+            $this->nesneler(); $sy = $this->ilk_sayfa(); if (!$sy) return array();
+            $d = $this->o[$sy][0];
+            // kaynaklar (sayfada yoksa üst düğümden)
+            $res = $this->sozluk($d, 'Resources'); $ust = $d;
+            for ($j = 0; $res === '' && $j < 10 && ($p = $this->r($ust, 'Parent')); $j++) { $ust = $this->o[$p][0] ?? ''; $res = $this->sozluk($ust, 'Resources'); }
+            $fd = $this->sozluk($res, 'Font'); $fontlar = array();
+            if (preg_match_all('#/([^\s/<>\[\]()]+)\s+(\d+)\s+\d+\s+R#', $fd, $mm, PREG_SET_ORDER)) foreach ($mm as $e) {
+                $fo = $this->o[(int) $e[2]][0] ?? ''; $tu = $this->r($fo, 'ToUnicode');
+                list($h, $b) = $tu ? $this->cmap($tu) : array(array(), 1);
+                if (!$tu && strpos($fo, 'Identity-H') !== false) $b = 2;
+                $fontlar[$e[1]] = array('h' => $h, 'b' => $b, 'kalin' => (bool) preg_match('#/BaseFont\s*/[^\s/]*(Bold|Black|Heavy|Semibold)#i', $fo));
+            }
+            $gen = preg_match('#/MediaBox\s*\[\s*[-\d.]+\s+[-\d.]+\s+([-\d.]+)#', $d . $ust, $m) ? (float) $m[1] : 595;
+            // içerik akış(lar)ı
+            $ic = ''; $refs = array();
+            if (preg_match('#/Contents\s*\[([^\]]*)\]#', $d, $m)) { preg_match_all('#(\d+)\s+\d+\s+R#', $m[1], $r); $refs = $r[1]; }
+            elseif ($c = $this->r($d, 'Contents')) { $refs = array($c); if (($this->o[$c][1] ?? null) === null && preg_match_all('#(\d+)\s+\d+\s+R#', $this->o[$c][0] ?? '', $r)) $refs = $r[1]; }
+            foreach ($refs as $rf) { $x = $this->o[(int) $rf] ?? null; if ($x && $x[1] !== null) $ic .= $this->ac($x[1], $x[0]) . "\n"; }
+            if ($ic === '') return array();
+            // basit içerik çözücü
+            $sat = array(); $cur = null; $f = null; $y = null; $x0 = 0; $ty = 0; $tx = 0; $ld = 0; $yigin = array();
+            $ekle = function ($t) use (&$cur, &$sat, &$f, &$y, &$ty, &$tx) {
+                if ($t === '') return;
+                if ($cur === null || abs($ty - $y) > 2.5) { if ($cur !== null) $sat[] = $cur; $cur = array('t' => '', 'x' => $tx, 'b' => 0, 'n' => 0); $y = $ty; }
+                $cur['t'] .= $t; $cur['n'] += mb_strlen($t, 'UTF-8'); if ($f && $f['kalin']) $cur['b'] += mb_strlen($t, 'UTF-8');
+            };
+            $n = strlen($ic); $i = 0;
+            while ($i < $n && count($sat) < $max + 4) {
+                $c = $ic[$i];
+                if (ctype_space($c)) { $i++; continue; }
+                if ($c === '%') { $j = strpos($ic, "\n", $i); $i = $j === false ? $n : $j; continue; }
+                if ($c === '(' || ($c === '<' && ($ic[$i + 1] ?? '') !== '<')) { $yigin[] = array('s', $this->dizgi($ic, $i)); continue; }
+                if ($c === '[') { $dz = array(); $i++;
+                    while ($i < $n && $ic[$i] !== ']') { $k = $ic[$i]; if ($k === '(' || $k === '<') $dz[] = $this->dizgi($ic, $i); elseif (preg_match('/\G-?[\d.]+/', $ic, $mm, 0, $i)) { if ((float) $mm[0] < -180) $dz[] = ' '; $i += strlen($mm[0]); } else $i++; }
+                    $i++; $yigin[] = array('a', $dz); continue; }
+                if ($c === '<' || $c === '>') { $i += 2; continue; }
+                if (!preg_match('#\G(/[^\s/<>\[\]()%]+|[-+]?(?:\d+\.?\d*|\.\d+)|[A-Za-z\'"*]+[0-9]?)#', $ic, $mm, 0, $i)) { $i++; continue; }
+                $tk = $mm[1]; $i += strlen($tk);
+                if ($tk[0] === '/' || is_numeric($tk)) { $yigin[] = array('v', $tk); continue; }
+                $v = function ($k) use ($yigin) { $e = $yigin[count($yigin) - $k] ?? null; return $e ? $e[1] : 0; };
+                switch ($tk) {
+                    case 'BT': $tx = 0; $ty = 0; $x0 = 0; break;
+                    case 'Tf': $nm = ltrim((string) $v(2), '/'); $f = $fontlar[$nm] ?? null; break;
+                    case 'TL': $ld = (float) $v(1); break;
+                    case 'Td': case 'TD': $x0 += (float) $v(2); $tx = $x0; $ty += (float) $v(1); if ($tk === 'TD') $ld = -(float) $v(1); break;
+                    case 'Tm': $x0 = $tx = (float) $v(2); $ty = (float) $v(1); break;
+                    case 'T*': $ty -= $ld; $tx = $x0; break;
+                    case 'Tj': $e = end($yigin); if ($e && $e[0] === 's') $ekle($this->yazi($e[1], $f)); break;
+                    case "'": case '"': $ty -= $ld; $tx = $x0; $e = end($yigin); if ($e && $e[0] === 's') $ekle($this->yazi($e[1], $f)); break;
+                    case 'TJ': $e = end($yigin); if ($e && $e[0] === 'a') { $t = ''; foreach ($e[1] as $p) $t .= $p === ' ' ? ' ' : $this->yazi($p, $f); $ekle($t); } break;
+                    case 'cm': if (abs((float) $v(1)) > 0 || abs((float) $v(2)) > 0) {} break;
+                }
+                $yigin = array();
+            }
+            if ($cur !== null) $sat[] = $cur;
+            $out = array(); $minx = null;
+            foreach ($sat as $s) { $t = trim(preg_replace('/\s+/u', ' ', $s['t'])); if ($t === '' || preg_match('/^[\s._…\-]+$/u', $t)) continue; $minx = $minx === null ? $s['x'] : min($minx, $s['x']); }
+            foreach ($sat as $s) {
+                $t = trim(preg_replace('/\s+/u', ' ', $s['t'])); if ($t === '' || preg_match('/^[\s._…\-\d]+$/u', $t)) continue;
+                $orta = $minx !== null && $s['x'] - $minx > $gen * 0.12 && mb_strlen($t, 'UTF-8') < 70;
+                $out[] = array(mb_substr($t, 0, 150, 'UTF-8'), ($s['n'] && $s['b'] * 2 >= $s['n']) ? 1 : 0, $orta ? 1 : 0);
+                if (count($out) >= $max) break;
+            }
+            return $out;
+        }
+    }
+}
 $sxd_forum = class_exists('SXF') ? home_url('/forum/') : '';
 $sxd_sc = class_exists('OSC_Forum');
 $sxd_link = get_permalink();
@@ -73,11 +229,12 @@ $sxd_onizle = function () use ($sxd_file, $sxd_url, $sxd_pid) {
     $var = $yol && @file_exists($yol);
     $anahtar = md5($sxd_url . '|' . ($var ? filemtime($yol) . '-' . filesize($yol) : 'yok'));
     $c = get_post_meta($sxd_pid, '_sxd_onizleme', true);
-    if (is_array($c) && isset($c['k'], $c['v']) && $c['k'] === $anahtar && (int) $c['v'] === 4) return $c;
-    $s = array('v' => 4, 'k' => $anahtar, 'satir' => array(), 'dosyalar' => array());
+    if (is_array($c) && isset($c['k'], $c['v']) && $c['k'] === $anahtar && (int) $c['v'] === 5) return $c;
+    $s = array('v' => 5, 'k' => $anahtar, 'satir' => array(), 'dosyalar' => array());
     if ($var && class_exists('ZipArchive') && filesize($yol) < 80 * MB_IN_BYTES) {
-        $docx = ''; $ext = strtolower(pathinfo($yol, PATHINFO_EXTENSION));
+        $docx = ''; $pdf = ''; $pdfi = -1; $ext = strtolower(pathinfo($yol, PATHINFO_EXTENSION));
         if ($ext === 'docx') $docx = (string) @file_get_contents($yol);
+        elseif ($ext === 'pdf') $pdf = (string) @file_get_contents($yol);
         else {
             $z = new ZipArchive();
             if ($z->open($yol) === true) {
@@ -87,7 +244,9 @@ $sxd_onizle = function () use ($sxd_file, $sxd_url, $sxd_pid) {
                     if (!mb_check_encoding($n, 'UTF-8')) $n = mb_convert_encoding($n, 'UTF-8', 'CP857');
                     if (count($s['dosyalar']) < 12) $s['dosyalar'][] = basename($n);
                     if ($docx === '' && preg_match('/\.docx$/i', $n) && $st['size'] < 30 * MB_IN_BYTES) $docx = (string) $z->getFromIndex($i);
+                    if ($pdfi < 0 && preg_match('/\.pdf$/i', $n) && $st['size'] < 30 * MB_IN_BYTES) $pdfi = $i;
                 }
+                if ($docx === '' && $pdfi >= 0) $pdf = (string) $z->getFromIndex($pdfi);
                 $z->close();
             }
         }
@@ -105,6 +264,7 @@ $sxd_onizle = function () use ($sxd_file, $sxd_url, $sxd_pid) {
             }
             @unlink($tmp);
         }
+        if (!$s['satir'] && $pdf !== '') { try { $s['satir'] = SXD_Pdf::satirlar($pdf, 16); } catch (\Throwable $e) { $s['satir'] = array(); } }
     }
     update_post_meta($sxd_pid, '_sxd_onizleme', $s);
     return $s;
@@ -112,6 +272,10 @@ $sxd_onizle = function () use ($sxd_file, $sxd_url, $sxd_pid) {
 $sxd_on = $sxd_onizle();
 $sxd_cevap = (bool) preg_match('/cevap|yanıt anahtar/iu', $sxd_title . ' ' . implode(' ', $sxd_on['dosyalar']) . ' ' . wp_strip_all_tags((string) get_post_field('post_content', $sxd_pid)));
 
+// kutudaki açıklama (sayfanın üstündeki özet paragrafı buraya taşınır)
+$sxd_acik = isset($sxs_summary) ? (string) $sxs_summary : '';
+if ($sxd_acik === '' && function_exists('sxs_auto_summary') && function_exists('sxs_auto_facts')) $sxd_acik = (string) sxs_auto_summary(sxs_auto_facts(get_post($sxd_pid)));
+if ($sxd_acik === '') $sxd_acik = 'Bu sayfada <strong>' . esc_html($sxd_title) . '</strong> yer alıyor. ' . esc_html(trim(($sxd_type !== '' ? $sxd_type . ' biçiminde' : '') . ($sxd_size !== '' ? ' ve ' . $sxd_size . ' boyutundaki' : ''))) . ' dosyayı ücretsiz indirip yazdırabilirsin.';
 // kutudaki kısa başlık ("İndir", yıl gibi ekler atılır; dönem/ünite kısmı vurgulanır)
 $sxd_kisa = trim(preg_replace(array('/\s*[|–—-]\s*soru\s*indir.*$/iu', '/\b20\d{2}\s*[-–\/]\s*20\d{2}\b|\b20\d{2}\b/u', '/\s+(indir|pdf|word|ücretsiz|online)\b/iu', '/\(\s*\)/'), ' ', $sxd_title));
 $sxd_kisa = trim(preg_replace('/\s+/u', ' ', $sxd_kisa), " -–|");
@@ -158,6 +322,9 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-sag { min-width:0; }
     .sxd-sag h2 { margin:0; font-family:'Bricolage Grotesque','Figtree',sans-serif; font-size:28px; font-weight:800; line-height:1.15; letter-spacing:-.02em; color:var(--m); }
     .sxd-sag h2 em { font-style:normal; color:var(--ana); }
+    .sxd-acik { margin:0; font-size:16px; line-height:1.65; color:#4A5468; }
+    .sxd-acik strong, .sxd-acik b { color:var(--m); font-weight:700; }
+    .sxs-body:has(.sxd-dis) > .sxs-summary { display:none !important; }
     .sxd-et { display:flex; flex-wrap:wrap; gap:7px; margin-top:14px; }
     .sxd-et > * { font-size:12.5px; font-weight:700; padding:5px 11px; border:1px solid var(--cz); border-radius:9px; background:#fff; }
     .sxd-et > * { background:var(--krem) !important; color:#4A5468; font-weight:600; } .sxd-et > a:first-child { background:var(--mavi) !important; color:var(--ana) !important; }
@@ -184,7 +351,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-say dt { margin:0; }
     .sxd-bil { display:flex; flex-wrap:wrap; gap:6px 18px; padding:11px 20px; border-top:1px solid var(--cz); background:#FAFAF7; font-size:13px; color:#475569; }
     .sxd-bil b { color:var(--m); } .sxd-bil a { color:var(--ana) !important; font-weight:700; }
-    .sxd-ad { margin-top:20px; padding:8px 14px 14px; min-height:120px; text-align:center; overflow:hidden; border:1px dashed #CBD2DE; border-radius:16px; background:#fff; }
+    .sxd-ad { margin:0 22px 22px; padding:8px 14px 14px; min-height:120px; text-align:center; overflow:hidden; border:1px solid var(--cz); border-radius:14px; background:#F7F9FC; }
     .sxd-ad > small { display:block; margin-bottom:6px; font-size:12px; font-weight:600; color:#94A3B8; }
     /* sohbet */
     .sxd-sh { margin-top:20px; padding:18px; border:1px solid var(--cz); border-radius:20px; background:#fff; box-shadow:var(--golge); }
@@ -228,7 +395,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
         .sxd-uc { grid-template-columns:1fr 1fr; } .sxd-uc > .sxd-pay { grid-column:1 / -1; }
         .sxd-say { grid-template-columns:1fr 1fr; } .sxd-say > div { padding:10px 14px; border-bottom:1px solid var(--cz); } .sxd-say > div:nth-child(2n) { border-right:0; } .sxd-say > div:nth-last-child(-n+2) { border-bottom:0; }
         .sxd-bil { padding:10px 14px; }
-        .sxd-ad { margin:16px 12px 0; }
+        .sxd-ad { margin:0 14px 18px; }
         .sxd-sh { margin-top:16px; padding:16px 12px; border-radius:0; border-left:0; border-right:0; box-shadow:none; }
         .sxd-hz { margin-left:0; }
         .sxd-pay-m { right:auto; left:50%; transform:translateX(-50%); width:min(300px, calc(100vw - 30px)); }
@@ -237,7 +404,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
 </style>
 
 <div class="sxd-dis">
-<section class="sxd" aria-labelledby="sxd-h-<?php echo $sxd_pid; ?>" data-sxd data-pid="<?php echo $sxd_pid; ?>" data-ajax="<?php echo esc_url($sxd_ajax); ?>">
+<section class="sxd" aria-label="Dosya indirme" data-sxd data-pid="<?php echo $sxd_pid; ?>" data-ajax="<?php echo esc_url($sxd_ajax); ?>">
     <div class="sxd-gv">
         <button type="button" class="sxd-yg" data-sxd-on aria-label="Belgenin ilk sayfasını büyüt">
             <span class="sxd-rz t-<?php echo esc_attr($sxd_tone); ?>"><?php echo esc_html($sxd_badge); ?></span>
@@ -248,7 +415,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
             ?><span class="sxd-sol"><span>👁 <?php echo $sxd_on['satir'] ? 'İlk sayfayı büyüt' : 'Dosyanın içi'; ?></span></span></span>
         </button>
         <div class="sxd-sag">
-            <h2 id="sxd-h-<?php echo $sxd_pid; ?>"><?php echo $sxd_kisa_h; ?></h2>
+            <p class="sxd-acik"><?php echo wp_kses($sxd_acik, array('strong' => array(), 'b' => array(), 'em' => array())); ?></p>
             <div class="sxd-et">
                 <?php if (!empty($sxd_cats)): ?><a href="<?php echo esc_url(get_category_link($sxd_cats[0]->term_id)); ?>">📂 <?php echo esc_html($sxd_cats[0]->name); ?></a><?php else: ?><span>📂 Dosya</span><?php endif; ?>
                 <span>📅 <?php echo esc_html(get_the_date('j F Y')); ?></span>
@@ -281,6 +448,13 @@ $sxd_yeni = time() < strtotime('2027-02-01');
             </div>
         </div>
     </div>
+    <div class="sxd-ad">
+        <small>Reklam</small>
+        <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9051149436664884" crossorigin="anonymous"></script>
+        <!-- Soruindir görüntülü esnek -->
+        <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9051149436664884" data-ad-slot="4994562959" data-ad-format="auto" data-full-width-responsive="true"></ins>
+        <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+    </div>
     <dl class="sxd-say">
         <div><dd data-sxd-count="indirme"><?php echo number_format_i18n($sxd_down); ?></dd><dt>indirme</dt></div>
         <div><dd data-sxd-count="tesekkur"><?php echo number_format_i18n($sxd_thanks); ?></dd><dt>teşekkür</dt></div>
@@ -289,13 +463,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     </dl>
 </section>
 
-<div class="sxd-ad">
-    <small>Reklam</small>
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9051149436664884" crossorigin="anonymous"></script>
-    <!-- Soruindir görüntülü esnek -->
-    <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9051149436664884" data-ad-slot="4994562959" data-ad-format="auto" data-full-width-responsive="true"></ins>
-    <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
-</div>
+
 
 <div class="sxd-sh" aria-label="Yardım">
     <div class="sxd-ms"><span class="sxd-av" aria-hidden="true">S</span><div class="sxd-bb">Dosyan indi mi? 🙂 <?php echo $sxd_cevap ? 'İçinde <b>cevap anahtarı</b> da var. ' : ''; ?>İşine yaradıysa bir teşekkür bırak, bir arkadaşına da gönder.</div></div>
