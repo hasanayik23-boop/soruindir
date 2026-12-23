@@ -1405,6 +1405,10 @@ class OSC_Okul {
         if (preg_match('/[\.…_]{3,}[\s\.…_]*(?:\p{L}+\s+){0,5}?' . self::TUR . '/u', $t, $m, PREG_OFFSET_CAPTURE)) return array($m[0][1], strlen($m[0][0]), 'nokta');
         // "… YILI MEHMET AKİF ERSOY İMAM HATİP LİSESİ" → okulun adı ve türü birlikte
         if (preg_match('/(?:YILI|Yılı|yılı)\s*:?\s+\K[^\.…_\d\s][^\.…_]{1,90}?' . self::TUR . '/u', $t, $m, PREG_OFFSET_CAPTURE)) return array($m[0][1], strlen($m[0][0]), 'ad');
+        // "OCAKLAR ANADOLU LİSESİ 2021-2022 EĞİTİM ÖĞRETİM YILI …" → satır başındaki okul adı
+        if (preg_match('/^\s*\K[^\.…_\s:\d][^\.…_:]{1,90}?' . self::TUR . '(?=\s+(?:20\d{2}\s*[-–\/ ]\s*20\d{2}|EĞİTİM|Eğitim))/u', $t, $m, PREG_OFFSET_CAPTURE) && count(preg_split('/\s+/u', trim($m[0][0]))) <= 10) return array($m[0][1], strlen($m[0][0]), 'bas');
+        // satırda yalnızca okul adı varsa ("SGAHAHA LİSESİ", "Atatürk Ortaokulu"): satırın tamamı
+        if (preg_match('/^\s*\K[^\.…_\s:][^\.…_:]{1,90}?' . self::TUR . '(?=[\s\.]*$)/u', $t, $m, PREG_OFFSET_CAPTURE) && count(preg_split('/\s+/u', trim($m[0][0]))) <= 10 && !preg_match('/SINIF|Sınıf|sınıf|DERS|Ders|SINAV|Sınav|YAZILI|Yazılı/u', $m[0][0])) return array($m[0][1], strlen($m[0][0]), 'satir');
         return null;
     }
     static function buyuk($s) { return mb_strtoupper(strtr($s, array('i' => 'İ', 'ı' => 'I')), 'UTF-8'); }
@@ -1423,7 +1427,8 @@ class OSC_Okul {
         libxml_use_internal_errors($eski); $d->encoding = 'UTF-8';
         $W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'; $deg = false;
         foreach ($d->getElementsByTagNameNS($W, 'p') as $p) {
-            $tl = array(); foreach ($p->getElementsByTagNameNS($W, 't') as $t) $tl[] = $t;
+            // yalnız bu paragrafa ait yazılar (içindeki metin kutularının paragrafları ayrıca ele alınır)
+            $tl = array(); foreach ($p->getElementsByTagNameNS($W, 't') as $t) { $u = $t->parentNode; while ($u && !($u->localName === 'p' && $u->namespaceURI === $W)) $u = $u->parentNode; if ($u === $p) $tl[] = $t; }
             if (!$tl) continue;
             $tam = ''; foreach ($tl as $t) $tam .= $t->textContent;
             $e = self::eslesme($tam); if (!$e) continue;
