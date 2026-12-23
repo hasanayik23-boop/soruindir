@@ -305,7 +305,20 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-bas { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 20px; background:var(--krem); border-bottom:1px solid var(--cz); }
     .sxd-bas b { font-size:13.5px; font-weight:800; letter-spacing:.08em; }
     .sxd-bas span { font-size:12.5px; font-weight:700; background:var(--m); color:var(--krem); padding:5px 11px; border-radius:99px; white-space:nowrap; }
-    .sxd-gv { display:grid; grid-template-columns:250px minmax(0,1fr); gap:28px; padding:26px 22px; }
+    .sxd-gv { display:grid; grid-template-columns:310px minmax(0,1fr); gap:30px; padding:26px 22px; }
+    .sxd-solk { min-width:0; display:flex; flex-direction:column; gap:22px; }
+    .sxd-solk .sxd-yg { width:270px; margin:8px auto 0; }
+    .sxd-ir { display:flex; gap:10px; align-items:stretch; }
+    .sxd .sxd-ir .sxd-dl { flex:1; min-width:0; margin:0; padding:14px 14px 14px 18px; gap:10px; }
+    .sxd-ir .sxd-dl > span { min-width:0; }
+    .sxd-ir .sxd-dl strong { font-size:19px; white-space:nowrap; }
+    .sxd-ir .sxd-dl small { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .sxd-ir .sxd-dl i { flex:0 0 40px; height:40px; }
+    .sxd-ir .sxd-dl i svg { width:20px; height:20px; }
+    .sxd-ir .sxd-missing { flex:1; margin:0; }
+    .sxd .sxd-ir .sxd-thx { flex:0 0 88px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:8px 4px; border:1px solid #F6D3DF; border-radius:16px; font:inherit; font-size:12.5px; font-weight:700; color:var(--m); cursor:pointer; transition:transform .12s; }
+    .sxd .sxd-ir .sxd-thx:hover { transform:translateY(-1px); }
+    .sxd .sxd-ir .sxd-thx svg { width:22px; height:22px; }
     /* gerçek kâğıt önizlemesi */
     .sxd-yg { position:relative; height:330px; cursor:zoom-in; border:0; background:none; padding:0; font:inherit; color:inherit; text-align:left; }
     .sxd-kg { position:absolute; inset:0; border:1px solid #DCE1EA; border-radius:6px; background:#fff; box-shadow:0 4px 14px rgba(22,35,63,.08); }
@@ -336,7 +349,8 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-dl i { flex:0 0 50px; height:50px; border-radius:50%; background:rgba(255,255,255,.18); color:#fff; border:0; display:grid; place-items:center; }
     .sxd-dl i svg { width:24px; height:24px; }
     .sxd-missing { margin:18px 0 0; padding:12px 14px; border:1px solid var(--cz); border-radius:12px; background:var(--pembe); font-weight:700; }
-    .sxd-uc { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:12px; }
+    .sxd-uc { display:flex; gap:10px; margin-top:16px; } .sxd-uc > * { flex:1 1 0; min-width:0; }
+    .sxd .sxd-sorb { background:var(--nane); border-color:#CBEBDA; color:#14794C; }
     .sxd-uc > a, .sxd-uc > button, .sxd-pay > button { display:flex; align-items:center; justify-content:center; gap:7px; width:100%; padding:11px 8px; border:1px solid var(--cz); border-radius:13px; background:#fff; color:var(--m); font:inherit; font-size:14px; font-weight:700; cursor:pointer; box-shadow:var(--golge); transition:transform .12s, box-shadow .12s; white-space:nowrap; }
     .sxd-uc > a:hover, .sxd-uc > button:hover, .sxd-pay > button:hover { transform:translateY(-1px); border-color:#B9C9E2; }
     .sxd .sxd-thx { background:var(--pembe); border-color:#F6D3DF; } .sxd .sxd-thx svg { width:18px; height:18px; color:#DB2777; }
@@ -344,15 +358,18 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-thx .sxd-n { font-style:normal; font-size:12px; font-weight:800; background:#fff; border:1px solid var(--cz); border-radius:99px; padding:0 7px; }
     .sxd .sxd-forum { position:relative; background:var(--mavi); border-color:#CFE0F5; color:var(--ana); }
     .sxd-forum b { position:absolute; top:-9px; right:-6px; font-size:10px; font-weight:800; background:#E0457B; color:#fff; border:0; border-radius:99px; padding:0 6px; letter-spacing:.04em; }
-    .sxd-say { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border-top:1px solid var(--cz); margin:0; }
-    .sxd-say > div { padding:12px 20px; background:#FBFCFE; border-right:1px solid var(--cz); font-size:12px; font-weight:600; color:#475569; min-width:0; }
+    .sxd-say { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border:1px solid var(--cz); border-radius:14px; overflow:hidden; margin:16px 0 0; }
+    .sxd-say > div { padding:9px 14px; background:#FBFCFE; border-right:1px solid var(--cz); font-size:12px; font-weight:600; color:#475569; min-width:0; }
     .sxd-say > div:last-child { border-right:0; }
-    .sxd-say dd { margin:0; font-family:'Bricolage Grotesque','Figtree',sans-serif; font-size:20px; font-weight:800; color:var(--m); overflow-wrap:anywhere; }
+    .sxd-say dd { margin:0; font-family:'Bricolage Grotesque','Figtree',sans-serif; font-size:18px; font-weight:800; color:var(--m); overflow-wrap:anywhere; }
     .sxd-say dt { margin:0; }
     .sxd-bil { display:flex; flex-wrap:wrap; gap:6px 18px; padding:11px 20px; border-top:1px solid var(--cz); background:#FAFAF7; font-size:13px; color:#475569; }
     .sxd-bil b { color:var(--m); } .sxd-bil a { color:var(--ana) !important; font-weight:700; }
-    .sxd-ad { margin:16px 0 0; padding:8px 14px 14px; min-height:120px; text-align:center; overflow:hidden; border:1px solid var(--cz); border-radius:14px; background:#F7F9FC; }
-    .sxd-ad > small { display:block; margin-bottom:6px; font-size:12px; font-weight:600; color:#94A3B8; }
+    .sxd-ad { margin:0; padding:0; text-align:center; overflow:hidden; }
+    .sxd-ad > small { display:none; margin-bottom:6px; font-size:12px; font-weight:600; color:#94A3B8; }
+    .sxd-ad ins[data-ad-status="unfilled"] { display:none !important; }
+    .sxd-ad:has(ins[data-ad-status="filled"]) { margin-top:16px; padding:8px 12px 12px; border:1px solid var(--cz); border-radius:14px; background:#F7F9FC; }
+    .sxd-ad:has(ins[data-ad-status="filled"]) > small { display:block; }
     /* sohbet */
     .sxd-sh { margin-top:20px; padding:18px; border:1px solid var(--cz); border-radius:20px; background:#fff; box-shadow:var(--golge); }
     .sxd-ms { display:flex; gap:10px; align-items:flex-end; margin:6px 0; }
@@ -390,12 +407,12 @@ $sxd_yeni = time() < strtotime('2027-02-01');
         .sxd-dis { width:100vw; max-width:100vw; margin-left:calc(50% - 50vw); margin-right:calc(50% - 50vw); }
         .sxd { border-radius:0; border-left:0; border-right:0; box-shadow:none; }
         .sxd-gv { grid-template-columns:1fr; gap:22px; padding:20px 14px; }
-        .sxd-yg { width:210px; height:250px; margin:8px auto 0; }
+        .sxd-solk .sxd-yg { width:210px; height:250px; }
+        .sxd-solk { gap:20px; }
         .sxd-sag h2 { font-size:23px; }
-        .sxd-uc { grid-template-columns:1fr 1fr; } .sxd-uc > .sxd-pay { grid-column:1 / -1; }
-        .sxd-say { grid-template-columns:1fr 1fr; } .sxd-say > div { padding:10px 14px; border-bottom:1px solid var(--cz); } .sxd-say > div:nth-child(2n) { border-right:0; } .sxd-say > div:nth-last-child(-n+2) { border-bottom:0; }
+        .sxd-uc { flex-wrap:wrap; } .sxd-uc > * { flex:1 1 40%; } .sxd-uc > .sxd-pay { flex-basis:100%; }
+        .sxd-say > div { padding:8px 10px; } .sxd-say dd { font-size:16px; }
         .sxd-bil { padding:10px 14px; }
-        .sxd-ad { margin:14px 0 0; }
         .sxd-sh { margin-top:16px; padding:16px 12px; border-radius:0; border-left:0; border-right:0; box-shadow:none; }
         .sxd-hz { margin-left:0; }
         .sxd-pay-m { right:auto; left:50%; transform:translateX(-50%); width:min(300px, calc(100vw - 30px)); }
@@ -406,6 +423,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
 <div class="sxd-dis">
 <section class="sxd" aria-label="Dosya indirme" data-sxd data-pid="<?php echo $sxd_pid; ?>" data-ajax="<?php echo esc_url($sxd_ajax); ?>">
     <div class="sxd-gv">
+        <div class="sxd-solk">
         <button type="button" class="sxd-yg" data-sxd-on aria-label="Belgenin ilk sayfasını büyüt">
             <span class="sxd-rz t-<?php echo esc_attr($sxd_tone); ?>"><?php echo esc_html($sxd_badge); ?></span>
             <span class="sxd-kg k3"></span><span class="sxd-kg k2"></span>
@@ -414,6 +432,18 @@ $sxd_yeni = time() < strtotime('2027-02-01');
                 else { echo '<p class="b c">' . esc_html(mb_strtoupper(strtr($sxd_kisa, array('i' => 'İ', 'ı' => 'I')), 'UTF-8')) . '</p>'; if (!empty($sxd_cats)) echo '<p class="c">' . esc_html($sxd_cats[0]->name) . '</p>'; echo '<p>&nbsp;</p>'; foreach ($sxd_on['dosyalar'] as $sxd_f) echo '<p class="dosya">📄 ' . esc_html($sxd_f) . '</p>'; }
             ?><span class="sxd-sol"><span>👁 <?php echo $sxd_on['satir'] ? 'İlk sayfayı büyüt' : 'Dosyanın içi'; ?></span></span></span>
         </button>
+        <div class="sxd-ir">
+            <?php if ($sxd_url): ?>
+            <a class="sxd-dl" href="<?php echo esc_url($sxd_url); ?>" data-sxd-download rel="nofollow">
+            <span><strong>Dosyayı indir</strong><small>Ücretsiz · tek tık</small></span>
+            <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></i>
+            </a>
+            <?php else: ?>
+            <p class="sxd-missing">Bu dosya şu an indirilemiyor. Kısa süre içinde yeniden eklenecek.</p>
+            <?php endif; ?>
+            <button type="button" class="sxd-thx" data-sxd-thanks aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span data-sxd-thx-label>Teşekkür</span><em class="sxd-n" data-sxd-count="tesekkur"><?php echo number_format_i18n($sxd_thanks); ?></em></button>
+        </div>
+        </div>
         <div class="sxd-sag">
             <p class="sxd-acik"><?php echo wp_kses($sxd_acik, array('strong' => array(), 'b' => array(), 'em' => array())); ?></p>
             <div class="sxd-et">
@@ -421,24 +451,22 @@ $sxd_yeni = time() < strtotime('2027-02-01');
                 <span>📅 <?php echo esc_html(get_the_date('j F Y')); ?></span>
                 <span>👤 <?php echo esc_html($sxd_sender !== '' ? $sxd_sender : 'Soruindir'); ?></span>
             </div>
-        <div class="sxd-ad">
-                <small>Reklam</small>
-                <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9051149436664884" crossorigin="anonymous"></script>
-                <!-- Soruindir görüntülü esnek -->
-                <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9051149436664884" data-ad-slot="4994562959" data-ad-format="auto" data-full-width-responsive="true"></ins>
-                <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+            <dl class="sxd-say">
+            <div><dd data-sxd-count="indirme"><?php echo number_format_i18n($sxd_down); ?></dd><dt>indirme</dt></div>
+            <div><dd data-sxd-count="tesekkur"><?php echo number_format_i18n($sxd_thanks); ?></dd><dt>teşekkür</dt></div>
+            <div><dd><?php echo esc_html($sxd_badge); ?></dd><dt><?php echo esc_html($sxd_type !== '' ? $sxd_type : 'biçim'); ?></dt></div>
+            <div><dd><?php echo esc_html($sxd_size !== '' ? $sxd_size : '—'); ?></dd><dt>boyut</dt></div>
+            </dl>
+            <div class="sxd-ad">
+            <small>Reklam</small>
+            <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9051149436664884" crossorigin="anonymous"></script>
+            <!-- Soruindir görüntülü esnek -->
+            <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9051149436664884" data-ad-slot="4994562959" data-ad-format="auto" data-full-width-responsive="true"></ins>
+            <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
             </div>
-            <?php if ($sxd_url): ?>
-            <a class="sxd-dl" href="<?php echo esc_url($sxd_url); ?>" data-sxd-download rel="nofollow">
-                <span><strong>Dosyayı indir</strong><small>Ücretsiz · üyelik gerekmez · tek tık</small></span>
-                <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></i>
-            </a>
-            <?php else: ?>
-            <p class="sxd-missing">Bu dosya şu an indirilemiyor. Kısa süre içinde yeniden eklenecek.</p>
-            <?php endif; ?>
             <div class="sxd-uc">
-                <button type="button" class="sxd-thx" data-sxd-thanks aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span data-sxd-thx-label>Teşekkür</span> <em class="sxd-n" data-sxd-count="tesekkur"><?php echo number_format_i18n($sxd_thanks); ?></em></button>
                 <?php if ($sxd_forum): ?><a class="sxd-forum" href="<?php echo esc_url($sxd_forum); ?>">💬 Forumda konuş<?php if ($sxd_yeni): ?><b data-sxd-yeni>YENİ</b><?php endif; ?></a><?php endif; ?>
+                <?php if ($sxd_sc): ?><a class="sxd-sorb" href="<?php echo esc_url($sxd_sor); ?>">✍️ Soru sor</a><?php endif; ?>
                 <?php $sxd_eu = rawurlencode($sxd_link); $sxd_et = rawurlencode($sxd_title); ?>
                 <div class="sxd-pay" data-sxd-pay>
                     <button type="button" aria-haspopup="true" aria-expanded="false" data-sxd-pay-ac>📤 Paylaş</button>
@@ -455,12 +483,6 @@ $sxd_yeni = time() < strtotime('2027-02-01');
             </div>
         </div>
     </div>
-    <dl class="sxd-say">
-        <div><dd data-sxd-count="indirme"><?php echo number_format_i18n($sxd_down); ?></dd><dt>indirme</dt></div>
-        <div><dd data-sxd-count="tesekkur"><?php echo number_format_i18n($sxd_thanks); ?></dd><dt>teşekkür</dt></div>
-        <div><dd><?php echo esc_html($sxd_badge); ?></dd><dt><?php echo esc_html($sxd_type !== '' ? $sxd_type : 'biçim'); ?></dt></div>
-        <div><dd><?php echo esc_html($sxd_size !== '' ? $sxd_size : '—'); ?></dd><dt>boyut</dt></div>
-    </dl>
 </section>
 
 
