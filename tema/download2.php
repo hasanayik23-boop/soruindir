@@ -508,9 +508,9 @@ $sxd_yeni = time() < strtotime('2027-02-01');
             <form class="sxd-okul" method="post" action="<?php echo esc_url($sxd_ajax); ?>" data-sxd-okul>
                 <input type="hidden" name="action" value="osc_okul_indir"><input type="hidden" name="pid" value="<?php echo $sxd_pid; ?>">
                 <label for="sxd-okul-<?php echo $sxd_pid; ?>">🏫 Okulunun adını yaz, dosyaya otomatik işlenerek insin <em>isteğe bağlı</em></label>
-                <p class="sxd-okul-n"><?php echo $sxd_okul_alan ? 'Yazılının başındaki “……… Ortaokulu” kısmı senin okulunun adıyla dolu gelir.' : 'Okulunun adı yazılı kâğıdının en üstüne, ortalı ve kalın olarak eklenir.'; ?> Word’ü açıp tek tek düzeltmene gerek kalmaz, dosya doğrudan yazdırmaya hazır olur.</p>
-                <input type="text" id="sxd-okul-<?php echo $sxd_pid; ?>" name="okul" maxlength="60" placeholder="Örn. Atatürk" autocomplete="off" data-sxd-okul-ad>
-                <small><?php echo $sxd_okul_alan ? 'Sadece adı yaz (Ortaokulu, Lisesi kısmı dosyada var).' : 'Sadece adı yazman yeterli, Ortaokulu / Lisesi kısmı sınıfa göre eklenir.'; ?> Boş bırakırsan dosya olduğu gibi iner. Yazdığın ad kaydedilmez.</small>
+                <p class="sxd-okul-n"><?php echo $sxd_okul_alan ? 'Yazılının başındaki okul adı senin okulunun adıyla değiştirilmiş olarak gelir.' : 'Okulunun adı yazılı kâğıdının en üstüne, ortalı ve kalın olarak eklenir.'; ?> Word’ü açıp tek tek düzeltmene gerek kalmaz, dosya doğrudan yazdırmaya hazır olur.</p>
+                <input type="text" id="sxd-okul-<?php echo $sxd_pid; ?>" name="okul" maxlength="80" placeholder="Örn. Mehmet Akif Ersoy İmam Hatip Ortaokulu" autocomplete="off" data-sxd-okul-ad>
+                <small>Okulunun tam adını yaz; dosyadaki okul adı tamamen silinip yerine yazdığın ad konur. Sadece “Atatürk” yazarsan Ortaokulu / Lisesi kısmı sınıfa göre eklenir. Boş bırakırsan dosya olduğu gibi iner. Yazdığın ad kaydedilmez.</small>
             </form>
             <?php endif; ?>
             <div class="sxd-ir">

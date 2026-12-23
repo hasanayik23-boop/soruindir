@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Online Soru Çöz Pro V20 (Tam Sürüm - Modern UI)
  * Description: PDF okuma sistemi, mobil manşet ve hiyerarşik kategori yapısı dahil tam sürüm. V22: gerçek sınav modu (optik form, sınava özel net, otomatik teslim, konu analizi), canlı sınıf, ödev linki ve öğretmen test ekleme.
- * Version: 22.2
+ * Version: 22.3
  * Author: Soruindir
  * Text Domain: soruindir.net
  */
@@ -12243,7 +12243,8 @@ OSC_RM_Anahtar::kur();
  * ===================================================================== */
 if (!class_exists('OSC_Okul')) {
 class OSC_Okul {
-    const TUR = '(?:(?:İMAM HATİP|İmam Hatip|ANADOLU|Anadolu|FEN|Fen|MESLEKİ VE TEKNİK ANADOLU|Mesleki ve Teknik Anadolu)\s+)?(?:ORTAOKULU|Ortaokulu|LİSESİ|Lisesi|İLKOKULU|İlkokulu|İLKÖĞRETİM OKULU|İlköğretim Okulu|OKULU|Okulu)';
+    // okul türünü bitiren kelime; öncesindeki "İmam Hatip", "Anadolu" gibi kısımlar okul adıyla birlikte değiştirilir
+    const TUR = '(?:ORTAOKULU|Ortaokulu|ortaokulu|LİSESİ|Lisesi|lisesi|İLKOKULU|İlkokulu|ilkokulu|OKULU|Okulu|okulu|KOLEJİ|Koleji|koleji)(?![\p{L}])';
     static function kur() {
         add_action('wp_ajax_osc_okul_indir', array(__CLASS__, 'indir'));
         add_action('wp_ajax_nopriv_osc_okul_indir', array(__CLASS__, 'indir'));
@@ -12255,8 +12256,10 @@ class OSC_Okul {
     }
     // [başlangıç baytı, uzunluk, tür] — tür: 'nokta' (……… ORTAOKULU) ya da 'ad' (YILI ATATÜRK ORTAOKULU)
     static function eslesme($t) {
-        if (preg_match('/[\.…_]{3,}[\s\.…_]*(?=\s*' . self::TUR . ')/u', $t, $m, PREG_OFFSET_CAPTURE)) return array($m[0][1], strlen(rtrim($m[0][0])), 'nokta');
-        if (preg_match('/(?:YILI|Yılı|YILI\s*:)\s+\K[^\.…_\d][^\.…_]{1,60}?(?=\s+' . self::TUR . ')/u', $t, $m, PREG_OFFSET_CAPTURE)) return array($m[0][1], strlen($m[0][0]), 'ad');
+        // "……… İMAM HATİP ORTAOKULU" → noktalar ve okul türü birlikte
+        if (preg_match('/[\.…_]{3,}[\s\.…_]*(?:\p{L}+\s+){0,5}?' . self::TUR . '/u', $t, $m, PREG_OFFSET_CAPTURE)) return array($m[0][1], strlen($m[0][0]), 'nokta');
+        // "… YILI MEHMET AKİF ERSOY İMAM HATİP LİSESİ" → okulun adı ve türü birlikte
+        if (preg_match('/(?:YILI|Yılı|yılı)\s*:?\s+\K[^\.…_\d\s][^\.…_]{1,90}?' . self::TUR . '/u', $t, $m, PREG_OFFSET_CAPTURE)) return array($m[0][1], strlen($m[0][0]), 'ad');
         return null;
     }
     static function buyuk($s) { return mb_strtoupper(strtr($s, array('i' => 'İ', 'ı' => 'I')), 'UTF-8'); }
@@ -12265,7 +12268,7 @@ class OSC_Okul {
         $ad = preg_replace('/[^\p{L}\p{N} \.\'\-]/u', '', $ad);
         $ad = trim(preg_replace('/\s+' . self::TUR . '\s*$/u', '', $ad));
         $ad = trim(preg_replace('/\s+(ortaokulu|lisesi|ilkokulu|okulu)\s*$/iu', '', $ad));
-        return mb_substr($ad, 0, 60, 'UTF-8');
+        return mb_substr($ad, 0, 80, 'UTF-8');
     }
     // bir Word XML'inde paragraf paragraf değiştirir (Word yazıyı parçalara bölse bile)
     static function xml_isle($xml, $ad, &$say) {
@@ -12282,7 +12285,6 @@ class OSC_Okul {
             list($bas, $uz, $tur) = $e;
             $ust = preg_replace('/[^\p{L}]/u', '', $tam); $buyuk = $ust !== '' && self::buyuk($ust) === $ust;
             $yeni = $buyuk ? self::buyuk($ad) : $ad;
-            if ($tur === 'nokta' && isset($tam[$bas + $uz]) && !ctype_space($tam[$bas + $uz])) $yeni .= ' ';
             $son = $bas + $uz; $pos = 0; $kondu = false;
             foreach ($tl as $t) {
                 $x = $t->textContent; $n = strlen($x); $a = $pos; $b = $pos + $n; $pos = $b;
@@ -12321,7 +12323,7 @@ class OSC_Okul {
             for ($i = 0; $i < $z->numFiles; $i++) {
                 $n = $z->getNameIndex($i);
                 if (!preg_match('#^word/(document|header\d*|footer\d*)\.xml$#', $n)) continue;
-                $x = (string) $z->getFromIndex($i); $y = self::xml_isle($x, $ad, $c);
+                $x = (string) $z->getFromIndex($i); $y = self::xml_isle($x, $tam !== '' ? $tam : $ad, $c);
                 if ($y !== $x) $z->addFromString($n, $y);
             }
             if (!$c && $tam !== '' && ($x = (string) $z->getFromName('word/document.xml')) !== '') {
