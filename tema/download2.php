@@ -309,11 +309,12 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-solk { min-width:0; display:flex; flex-direction:column; gap:22px; }
     .sxd-solk .sxd-yg { width:270px; margin:8px auto 0; }
     .sxd-ir { display:flex; gap:10px; align-items:stretch; }
-    .sxd .sxd-ir .sxd-dl { flex:1; min-width:0; margin:0; padding:14px 14px 14px 18px; gap:10px; }
+    .sxd-ir { margin-top:16px; }
+    .sxd .sxd-ir .sxd-dl { flex:1; min-width:0; margin:0; padding:15px 16px 15px 22px; gap:12px; }
     .sxd-ir .sxd-dl > span { min-width:0; }
-    .sxd-ir .sxd-dl strong { font-size:19px; white-space:nowrap; }
+    .sxd-ir .sxd-dl strong { font-size:22px; white-space:nowrap; }
     .sxd-ir .sxd-dl small { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .sxd-ir .sxd-dl i { flex:0 0 40px; height:40px; }
+    .sxd-ir .sxd-dl i { flex:0 0 46px; height:46px; }
     .sxd-ir .sxd-dl i svg { width:20px; height:20px; }
     .sxd-ir .sxd-missing { flex:1; margin:0; }
     .sxd .sxd-ir .sxd-thx { flex:0 0 88px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:8px 4px; border:1px solid #F6D3DF; border-radius:16px; font:inherit; font-size:12.5px; font-weight:700; color:var(--m); cursor:pointer; transition:transform .12s; }
@@ -349,7 +350,7 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-dl i { flex:0 0 50px; height:50px; border-radius:50%; background:rgba(255,255,255,.18); color:#fff; border:0; display:grid; place-items:center; }
     .sxd-dl i svg { width:24px; height:24px; }
     .sxd-missing { margin:18px 0 0; padding:12px 14px; border:1px solid var(--cz); border-radius:12px; background:var(--pembe); font-weight:700; }
-    .sxd-uc { display:flex; gap:10px; margin-top:16px; } .sxd-uc > * { flex:1 1 0; min-width:0; }
+    .sxd-uc { display:flex; gap:10px; } .sxd-uc > * { flex:1 1 0; min-width:0; }
     .sxd .sxd-sorb { background:var(--nane); border-color:#CBEBDA; color:#14794C; }
     .sxd-uc > a, .sxd-uc > button, .sxd-pay > button { display:flex; align-items:center; justify-content:center; gap:7px; width:100%; padding:11px 8px; border:1px solid var(--cz); border-radius:13px; background:#fff; color:var(--m); font:inherit; font-size:14px; font-weight:700; cursor:pointer; box-shadow:var(--golge); transition:transform .12s, box-shadow .12s; white-space:nowrap; }
     .sxd-uc > a:hover, .sxd-uc > button:hover, .sxd-pay > button:hover { transform:translateY(-1px); border-color:#B9C9E2; }
@@ -409,8 +410,8 @@ $sxd_yeni = time() < strtotime('2027-02-01');
         .sxd-gv { grid-template-columns:1fr; gap:22px; padding:20px 14px; }
         .sxd-solk .sxd-yg { width:210px; height:250px; }
         .sxd-solk { gap:20px; }
+        .sxd-uz { display:none; }
         .sxd-sag h2 { font-size:23px; }
-        .sxd-uc { flex-wrap:wrap; } .sxd-uc > * { flex:1 1 40%; } .sxd-uc > .sxd-pay { flex-basis:100%; }
         .sxd-say > div { padding:8px 10px; } .sxd-say dd { font-size:16px; }
         .sxd-bil { padding:10px 14px; }
         .sxd-sh { margin-top:16px; padding:16px 12px; border-radius:0; border-left:0; border-right:0; box-shadow:none; }
@@ -432,16 +433,21 @@ $sxd_yeni = time() < strtotime('2027-02-01');
                 else { echo '<p class="b c">' . esc_html(mb_strtoupper(strtr($sxd_kisa, array('i' => 'İ', 'ı' => 'I')), 'UTF-8')) . '</p>'; if (!empty($sxd_cats)) echo '<p class="c">' . esc_html($sxd_cats[0]->name) . '</p>'; echo '<p>&nbsp;</p>'; foreach ($sxd_on['dosyalar'] as $sxd_f) echo '<p class="dosya">📄 ' . esc_html($sxd_f) . '</p>'; }
             ?><span class="sxd-sol"><span>👁 <?php echo $sxd_on['satir'] ? 'İlk sayfayı büyüt' : 'Dosyanın içi'; ?></span></span></span>
         </button>
-        <div class="sxd-ir">
-            <?php if ($sxd_url): ?>
-            <a class="sxd-dl" href="<?php echo esc_url($sxd_url); ?>" data-sxd-download rel="nofollow">
-            <span><strong>Dosyayı indir</strong><small>Ücretsiz · tek tık</small></span>
-            <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></i>
-            </a>
-            <?php else: ?>
-            <p class="sxd-missing">Bu dosya şu an indirilemiyor. Kısa süre içinde yeniden eklenecek.</p>
-            <?php endif; ?>
-            <button type="button" class="sxd-thx" data-sxd-thanks aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span data-sxd-thx-label>Teşekkür</span><em class="sxd-n" data-sxd-count="tesekkur"><?php echo number_format_i18n($sxd_thanks); ?></em></button>
+        <div class="sxd-uc">
+            <?php if ($sxd_forum): ?><a class="sxd-forum" href="<?php echo esc_url($sxd_forum); ?>">💬 Forumda konuş<?php if ($sxd_yeni): ?><b data-sxd-yeni>YENİ</b><?php endif; ?></a><?php endif; ?>
+            <?php $sxd_eu = rawurlencode($sxd_link); $sxd_et = rawurlencode($sxd_title); ?>
+            <div class="sxd-pay" data-sxd-pay>
+                <button type="button" aria-haspopup="true" aria-expanded="false" data-sxd-pay-ac>📤 Paylaş</button>
+                <div class="sxd-pay-m" role="menu">
+        <a role="menuitem" href="https://wa.me/?text=<?php echo $sxd_et . '%20' . $sxd_eu; ?>" target="_blank" rel="noopener nofollow"><span style="background:#25D366"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.6-.3z"/></svg></span>WhatsApp</a>
+        <a role="menuitem" href="https://www.facebook.com/sharer/sharer.php?u=<?php echo $sxd_eu; ?>" target="_blank" rel="noopener nofollow"><span style="background:#1877F2"><svg viewBox="0 0 24 24"><path d="M14 8.5V6.8c0-.8.2-1.3 1.4-1.3H17V2.3A21 21 0 0 0 14.7 2C12.3 2 10.7 3.4 10.7 6v2.5H8V12h2.7v10H14V12h2.7l.4-3.5z"/></svg></span>Facebook</a>
+        <a role="menuitem" href="https://x.com/intent/post?text=<?php echo $sxd_et; ?>&amp;url=<?php echo $sxd_eu; ?>" target="_blank" rel="noopener nofollow"><span style="background:#0F1419"><svg viewBox="0 0 24 24"><path d="M17.8 3h3.1l-6.8 7.7L22 21h-6.2l-4.9-6.4L5.3 21H2.2l7.2-8.3L2 3h6.4l4.4 5.8zm-1.1 16.2h1.7L7.4 4.7H5.6z"/></svg></span>X</a>
+        <a role="menuitem" href="https://t.me/share/url?url=<?php echo $sxd_eu; ?>&amp;text=<?php echo $sxd_et; ?>" target="_blank" rel="noopener nofollow"><span style="background:#229ED9"><svg viewBox="0 0 24 24"><path d="M21.4 4.1 2.9 11.2c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8s.7-.2 1-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.6-1.4zM8.7 13.6l9.4-5.9c.5-.3.9-.1.5.2l-7.9 7.2-.3 3.4z"/></svg></span>Telegram</a>
+        <a role="menuitem" href="https://pinterest.com/pin/create/button/?url=<?php echo $sxd_eu; ?>&amp;description=<?php echo $sxd_et; ?>" target="_blank" rel="noopener nofollow"><span style="background:#E60023"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.6 19.3c-.1-.8-.2-2 0-2.9l1.2-5s-.3-.6-.3-1.5c0-1.4.8-2.5 1.8-2.5.9 0 1.3.6 1.3 1.4 0 .9-.6 2.2-.8 3.4-.3 1 .5 1.8 1.5 1.8 1.8 0 3.2-1.9 3.2-4.6 0-2.4-1.7-4.1-4.2-4.1a4.3 4.3 0 0 0-4.5 4.3c0 .9.3 1.8.7 2.3.1.1.1.2.1.3l-.3 1.1c0 .2-.2.2-.4.1-1.3-.6-2.1-2.5-2.1-4 0-3.3 2.4-6.3 6.9-6.3 3.6 0 6.4 2.6 6.4 6 0 3.6-2.3 6.5-5.4 6.5-1.1 0-2.1-.6-2.4-1.2l-.7 2.5c-.2.9-.9 2.1-1.3 2.8A10 10 0 1 0 12 2z"/></svg></span>Pinterest</a>
+        <button type="button" role="menuitem" data-sxd-kopya data-url="<?php echo esc_url($sxd_link); ?>"><span style="background:#64748B"><svg viewBox="0 0 24 24"><path d="M10.6 13.4a1 1 0 0 1 0-1.4l3.5-3.5a1 1 0 1 1 1.4 1.4l-3.5 3.5a1 1 0 0 1-1.4 0zm-2.8 5.3a4 4 0 0 1-2.8-6.8l2.1-2.1a1 1 0 1 1 1.4 1.4l-2.1 2.1a2 2 0 1 0 2.8 2.8l2.1-2.1a1 1 0 1 1 1.4 1.4l-2.1 2.1a4 4 0 0 1-2.8 1.2zm7.8-5.2a1 1 0 0 1-.7-1.7l2.1-2.1a2 2 0 1 0-2.8-2.8l-2.1 2.1a1 1 0 1 1-1.4-1.4l2.1-2.1a4 4 0 0 1 5.6 5.6l-2.1 2.1a1 1 0 0 1-.7.3z"/></svg></span><em style="font-style:normal" data-sxd-kopya-y>Linki kopyala</em></button>
+        <button type="button" role="menuitem" data-sxd-diger hidden style="grid-column:1 / -1; flex-direction:row; justify-content:center; gap:10px; padding:12px; margin-top:2px; border-top:1px solid #EEF2F8; border-radius:0 0 12px 12px;"><span style="background:linear-gradient(135deg,#6366F1,#EC4899); width:34px; height:34px;"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></span>Telefonun diğer uygulamaları</button>
+        </div>
+            </div>
         </div>
         </div>
         <div class="sxd-sag">
@@ -464,22 +470,22 @@ $sxd_yeni = time() < strtotime('2027-02-01');
             <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9051149436664884" data-ad-slot="4994562959" data-ad-format="auto" data-full-width-responsive="true"></ins>
             <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
             </div>
-            <div class="sxd-uc">
-                <?php if ($sxd_forum): ?><a class="sxd-forum" href="<?php echo esc_url($sxd_forum); ?>">💬 Forumda konuş<?php if ($sxd_yeni): ?><b data-sxd-yeni>YENİ</b><?php endif; ?></a><?php endif; ?>
-                <?php if ($sxd_sc): ?><a class="sxd-sorb" href="<?php echo esc_url($sxd_sor); ?>">✍️ Soru sor</a><?php endif; ?>
-                <?php $sxd_eu = rawurlencode($sxd_link); $sxd_et = rawurlencode($sxd_title); ?>
-                <div class="sxd-pay" data-sxd-pay>
-                    <button type="button" aria-haspopup="true" aria-expanded="false" data-sxd-pay-ac>📤 Paylaş</button>
-                    <div class="sxd-pay-m" role="menu">
-            <a role="menuitem" href="https://wa.me/?text=<?php echo $sxd_et . '%20' . $sxd_eu; ?>" target="_blank" rel="noopener nofollow"><span style="background:#25D366"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .2-1.3c-.1-.1-.3-.2-.6-.3z"/></svg></span>WhatsApp</a>
-            <a role="menuitem" href="https://www.facebook.com/sharer/sharer.php?u=<?php echo $sxd_eu; ?>" target="_blank" rel="noopener nofollow"><span style="background:#1877F2"><svg viewBox="0 0 24 24"><path d="M14 8.5V6.8c0-.8.2-1.3 1.4-1.3H17V2.3A21 21 0 0 0 14.7 2C12.3 2 10.7 3.4 10.7 6v2.5H8V12h2.7v10H14V12h2.7l.4-3.5z"/></svg></span>Facebook</a>
-            <a role="menuitem" href="https://x.com/intent/post?text=<?php echo $sxd_et; ?>&amp;url=<?php echo $sxd_eu; ?>" target="_blank" rel="noopener nofollow"><span style="background:#0F1419"><svg viewBox="0 0 24 24"><path d="M17.8 3h3.1l-6.8 7.7L22 21h-6.2l-4.9-6.4L5.3 21H2.2l7.2-8.3L2 3h6.4l4.4 5.8zm-1.1 16.2h1.7L7.4 4.7H5.6z"/></svg></span>X</a>
-            <a role="menuitem" href="https://t.me/share/url?url=<?php echo $sxd_eu; ?>&amp;text=<?php echo $sxd_et; ?>" target="_blank" rel="noopener nofollow"><span style="background:#229ED9"><svg viewBox="0 0 24 24"><path d="M21.4 4.1 2.9 11.2c-1.3.5-1.2 1.2-.2 1.5l4.7 1.5 1.8 5.6c.2.6.4.8.9.8s.7-.2 1-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.7c.3-1.3-.5-1.9-1.6-1.4zM8.7 13.6l9.4-5.9c.5-.3.9-.1.5.2l-7.9 7.2-.3 3.4z"/></svg></span>Telegram</a>
-            <a role="menuitem" href="https://pinterest.com/pin/create/button/?url=<?php echo $sxd_eu; ?>&amp;description=<?php echo $sxd_et; ?>" target="_blank" rel="noopener nofollow"><span style="background:#E60023"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-3.6 19.3c-.1-.8-.2-2 0-2.9l1.2-5s-.3-.6-.3-1.5c0-1.4.8-2.5 1.8-2.5.9 0 1.3.6 1.3 1.4 0 .9-.6 2.2-.8 3.4-.3 1 .5 1.8 1.5 1.8 1.8 0 3.2-1.9 3.2-4.6 0-2.4-1.7-4.1-4.2-4.1a4.3 4.3 0 0 0-4.5 4.3c0 .9.3 1.8.7 2.3.1.1.1.2.1.3l-.3 1.1c0 .2-.2.2-.4.1-1.3-.6-2.1-2.5-2.1-4 0-3.3 2.4-6.3 6.9-6.3 3.6 0 6.4 2.6 6.4 6 0 3.6-2.3 6.5-5.4 6.5-1.1 0-2.1-.6-2.4-1.2l-.7 2.5c-.2.9-.9 2.1-1.3 2.8A10 10 0 1 0 12 2z"/></svg></span>Pinterest</a>
-            <button type="button" role="menuitem" data-sxd-kopya data-url="<?php echo esc_url($sxd_link); ?>"><span style="background:#64748B"><svg viewBox="0 0 24 24"><path d="M10.6 13.4a1 1 0 0 1 0-1.4l3.5-3.5a1 1 0 1 1 1.4 1.4l-3.5 3.5a1 1 0 0 1-1.4 0zm-2.8 5.3a4 4 0 0 1-2.8-6.8l2.1-2.1a1 1 0 1 1 1.4 1.4l-2.1 2.1a2 2 0 1 0 2.8 2.8l2.1-2.1a1 1 0 1 1 1.4 1.4l-2.1 2.1a4 4 0 0 1-2.8 1.2zm7.8-5.2a1 1 0 0 1-.7-1.7l2.1-2.1a2 2 0 1 0-2.8-2.8l-2.1 2.1a1 1 0 1 1-1.4-1.4l2.1-2.1a4 4 0 0 1 5.6 5.6l-2.1 2.1a1 1 0 0 1-.7.3z"/></svg></span><em style="font-style:normal" data-sxd-kopya-y>Linki kopyala</em></button>
-            <button type="button" role="menuitem" data-sxd-diger hidden style="grid-column:1 / -1; flex-direction:row; justify-content:center; gap:10px; padding:12px; margin-top:2px; border-top:1px solid #EEF2F8; border-radius:0 0 12px 12px;"><span style="background:linear-gradient(135deg,#6366F1,#EC4899); width:34px; height:34px;"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></span>Telefonun diğer uygulamaları</button>
-        </div>
-                </div>
+            <div class="sxd-ir">
+            <?php if ($sxd_url): ?>
+            <a class="sxd-dl" href="<?php echo esc_url($sxd_url); ?>" data-sxd-download rel="nofollow">
+            <span><strong>Dosyayı indir</strong><small>Ücretsiz<span class="sxd-uz"> · üyelik gerekmez</span> · tek tık</small></span>
+            <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></i>
+            </a>
+            <?php else: ?>
+            <p class="sxd-missing">Bu dosya şu an indirilemiyor. Kısa süre içinde yeniden eklenecek.</p>
+            <?php endif; ?>
+            <button type="button" class="sxd-thx" data-sxd-thanks aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg><span data-sxd-thx-label>Teşekkür</span><em class="sxd-n" data-sxd-count="tesekkur"><?php echo number_format_i18n($sxd_thanks); ?></em></button>
+            </div>
+            <div class="sxd-ad sxd-ad2">
+            <small>Reklam</small>
+                        <!-- Soruindir görüntülü esnek -->
+            <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-9051149436664884" data-ad-slot="4994562959" data-ad-format="auto" data-full-width-responsive="true"></ins>
+            <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
             </div>
         </div>
     </div>
