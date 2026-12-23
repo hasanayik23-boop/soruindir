@@ -467,7 +467,7 @@ $grades = array(
     $sx4_kart[] = array('zumre', 'Zümre tutanakları', 'Şube, zümre ve öğretmenler kurulu tutanakları; düzenlenebilir Word.', home_url('/category/zumre-toplanti-tutanaklari/'), '#F3ECFB');
     $sx4_kart[] = array('hesap', 'Puan hesaplama', 'LGS, YKS, AGS, KPSS ve daha fazlası için puan hesaplama araçları.', function_exists('si_hub_url') ? si_hub_url() : home_url('/hesaplamalar/'), '#EEF6E8');
     if (count($sx4_kart) % 2) array_pop($sx4_kart);
-    $sx4_yan = $popular ? array_slice($popular, 0, 4) : array();
+    $sx4_yan = $popular ? array_slice($popular, 0, 5) : array();
     ?>
     <style>
     .sx4-hero{position:relative;margin:22px 0 0;padding:40px 24px 34px;border-radius:28px;background:linear-gradient(180deg,#EAF4FC 0%,#F4F9FE 100%);border:1px solid #DCEAF7;overflow:hidden;text-align:center}
