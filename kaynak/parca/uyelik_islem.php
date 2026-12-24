@@ -1,5 +1,5 @@
     /* ---------- spam koruması yardımcıları ---------- */
-    private function ip() { return isset($_SERVER['REMOTE_ADDR']) ? preg_replace('/[^0-9a-f:.]/i', '', $_SERVER['REMOTE_ADDR']) : ''; }
+    private function ip() { $r = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : ''; foreach (array('HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR') as $h) { if (empty($_SERVER[$h])) continue; foreach (array_reverse(array_map('trim', explode(',', (string) $_SERVER[$h]))) as $x) if (filter_var($x, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) { $r = $x; break 2; } } return preg_replace('/[^0-9a-f:.]/i', '', $r); }
     public static function rc_tip() { $t = get_option('osc_rc_tip', 'kapali'); return (get_option('osc_rc_site') && get_option('osc_rc_gizli') && in_array($t, array('v2', 'v3'), true)) ? $t : ''; }
     private function zaman_alani() { $t = time(); return '<input type="hidden" name="osc_t" value="' . $t . '.' . substr(wp_hash('osc_t' . $t), 0, 12) . '">'; }
     private function zaman_gecerli() {
@@ -32,16 +32,22 @@
         if (get_option('osc_uye_mx', '1') === '1' && function_exists('checkdnsrr') && $alan && !checkdnsrr($alan, 'MX') && !checkdnsrr($alan, 'A')) return 'Bu e-posta adresinin alan adı bulunamadı. Lütfen kontrol edin.';
         return '';
     }
-    private function kilitli($anahtar) { return (int) get_transient('osc_kilit_' . md5($anahtar)) >= 5; }
+    private function kilitli($anahtar, $esik = 5) { return (int) get_transient('osc_kilit_' . md5($anahtar)) >= $esik; }
+    private function kilit_sil($anahtar) { delete_transient('osc_kilit_' . md5($anahtar)); }
+    private function kul_adi($login) { $login = strtolower(trim((string) $login)); if (is_email($login) && ($u = get_user_by('email', $login))) $login = strtolower($u->user_login); return $login; }
+    /* Kilit kuralları: aynı IP + aynı kullanıcıda 5 hata; aynı IP'de 10 hata; bir kullanıcı adına tüm dünyadan 40 hata.
+       Böylece botlar bir kullanıcının adını deneyip durduğunda gerçek sahibi kendi bağlantısından girmeye devam edebilir. */
+    private function giris_kilitli($login, $ip) { $k = $this->kul_adi($login); return $this->kilitli('ui' . $k . '|' . $ip) || $this->kilitli('ip' . $ip, 10) || $this->kilitli('u' . $k, 40); }
+    public function giris_basarili($login) { $ip = $this->ip(); $k = $this->kul_adi($login); $this->kilit_sil('ui' . $k . '|' . $ip); $this->kilit_sil('ip' . $ip); }
     private function hata_say($anahtar) { $k = 'osc_kilit_' . md5($anahtar); set_transient($k, (int) get_transient($k) + 1, 15 * MINUTE_IN_SECONDS); }
     /** wp-login.php dahil tüm girişlerde: art arda hatalı denemelerde 15 dk kilit + e-posta doğrulaması */
     public function giris_koruma($user, $login, $sifre) {
         if (empty($login) || empty($sifre)) return $user;
         $ip = $this->ip();
-        if ($this->kilitli('ip' . $ip) || $this->kilitli('u' . strtolower($login))) return new WP_Error('osc_kilit', 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.');
+        if ($this->giris_kilitli($login, $ip)) return new WP_Error('osc_kilit', 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.');
         return $user;
     }
-    public function giris_hatali($login) { $this->hata_say('ip' . $this->ip()); $this->hata_say('u' . strtolower((string) $login)); }
+    public function giris_hatali($login) { $ip = $this->ip(); $k = $this->kul_adi($login); $this->hata_say('ip' . $ip); $this->hata_say('ui' . $k . '|' . $ip); $this->hata_say('u' . $k); }
     public function dogrulama_kontrol($user) {
         if ($user instanceof WP_User && get_user_meta($user->ID, 'osc_dogrulama', true)) return new WP_Error('osc_dogrulanmadi', 'E-posta adresiniz henüz doğrulanmadı. Size gönderdiğimiz e-postadaki bağlantıya tıklayın.');
         return $user;
@@ -130,7 +136,7 @@
         $eposta = isset($_POST['eposta']) ? sanitize_text_field(wp_unslash($_POST['eposta'])) : '';
         $sifre = isset($_POST['sifre']) ? (string) wp_unslash($_POST['sifre']) : '';
         if ($islem === 'giris') {
-            if ($this->kilitli('ip' . $ip) || $this->kilitli('u' . strtolower($eposta))) { $this->uy_hata = 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.'; return; }
+            if ($this->giris_kilitli($eposta, $ip)) { $this->uy_hata = 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.'; return; }
             if (!$this->rc_dogrula('giris')) { $this->uy_hata = 'Lütfen robot olmadığınızı doğrulayın.'; return; }
             $login = $eposta;
             if (is_email($eposta)) { $u = get_user_by('email', $eposta); if ($u) $login = $u->user_login; }

@@ -130,9 +130,12 @@ class OSC_Sinav {
         add_shortcode('osc_ogrenci_paneli', array($this, 'ogrenci_paneli_kisa_kod'));
         add_action('template_redirect', array($this, 'uyelik_islem'), 0);
         add_action('init', array($this, 'dogrulama_link'));
-        add_filter('authenticate', array($this, 'giris_koruma'), 5, 3);
+        add_filter('authenticate', array($this, 'giris_koruma'), 99, 3); // WP'nin kendi şifre kontrolünden sonra çalışmalı, yoksa kilit atlanır
         add_filter('wp_authenticate_user', array($this, 'dogrulama_kontrol'), 20);
         add_action('wp_login_failed', array($this, 'giris_hatali'));
+        add_action('wp_login', array($this, 'giris_basarili'));
+        // kullanıcı adlarının dışarıdan listelenmesini engelle (botlar deneyeceği adları buradan topluyor)
+        add_filter('rest_endpoints', function ($e) { if (!is_user_logged_in()) { unset($e['/wp/v2/users'], $e['/wp/v2/users/(?P<id>[\\d]+)']); } return $e; });
         add_action('register_form', array($this, 'wp_kayit_formu'));
         add_filter('registration_errors', array($this, 'wp_kayit_hatalari'), 10, 3);
         add_action('admin_menu', array($this, 'ayar_menu'));

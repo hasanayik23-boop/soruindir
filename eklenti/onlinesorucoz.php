@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Online Soru Çöz Pro V20 (Tam Sürüm - Modern UI)
  * Description: PDF okuma sistemi, mobil manşet ve hiyerarşik kategori yapısı dahil tam sürüm. V22: gerçek sınav modu (optik form, sınava özel net, otomatik teslim, konu analizi), canlı sınıf, ödev linki ve öğretmen test ekleme.
- * Version: 22.5
+ * Version: 22.6
  * Author: Soruindir
  * Text Domain: soruindir.net
  */
@@ -5686,9 +5686,12 @@ class OSC_Sinav {
         add_shortcode('osc_ogrenci_paneli', array($this, 'ogrenci_paneli_kisa_kod'));
         add_action('template_redirect', array($this, 'uyelik_islem'), 0);
         add_action('init', array($this, 'dogrulama_link'));
-        add_filter('authenticate', array($this, 'giris_koruma'), 5, 3);
+        add_filter('authenticate', array($this, 'giris_koruma'), 99, 3); // WP'nin kendi şifre kontrolünden sonra çalışmalı, yoksa kilit atlanır
         add_filter('wp_authenticate_user', array($this, 'dogrulama_kontrol'), 20);
         add_action('wp_login_failed', array($this, 'giris_hatali'));
+        add_action('wp_login', array($this, 'giris_basarili'));
+        // kullanıcı adlarının dışarıdan listelenmesini engelle (botlar deneyeceği adları buradan topluyor)
+        add_filter('rest_endpoints', function ($e) { if (!is_user_logged_in()) { unset($e['/wp/v2/users'], $e['/wp/v2/users/(?P<id>[\\d]+)']); } return $e; });
         add_action('register_form', array($this, 'wp_kayit_formu'));
         add_filter('registration_errors', array($this, 'wp_kayit_hatalari'), 10, 3);
         add_action('admin_menu', array($this, 'ayar_menu'));
@@ -7310,7 +7313,7 @@ window.OSCMat = window.OSCMat || (function () {
         return $u ? $u : home_url('/');
     }
     /* ---------- spam koruması yardımcıları ---------- */
-    private function ip() { return isset($_SERVER['REMOTE_ADDR']) ? preg_replace('/[^0-9a-f:.]/i', '', $_SERVER['REMOTE_ADDR']) : ''; }
+    private function ip() { $r = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : ''; foreach (array('HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR') as $h) { if (empty($_SERVER[$h])) continue; foreach (array_reverse(array_map('trim', explode(',', (string) $_SERVER[$h]))) as $x) if (filter_var($x, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) { $r = $x; break 2; } } return preg_replace('/[^0-9a-f:.]/i', '', $r); }
     public static function rc_tip() { $t = get_option('osc_rc_tip', 'kapali'); return (get_option('osc_rc_site') && get_option('osc_rc_gizli') && in_array($t, array('v2', 'v3'), true)) ? $t : ''; }
     private function zaman_alani() { $t = time(); return '<input type="hidden" name="osc_t" value="' . $t . '.' . substr(wp_hash('osc_t' . $t), 0, 12) . '">'; }
     private function zaman_gecerli($en_az = 2) {
@@ -7343,16 +7346,22 @@ window.OSCMat = window.OSCMat || (function () {
         if (get_option('osc_uye_mx', '1') === '1' && function_exists('checkdnsrr') && $alan && !checkdnsrr($alan, 'MX') && !checkdnsrr($alan, 'A') && checkdnsrr('gmail.com', 'MX')) return 'Bu e-posta adresinin alan adı bulunamadı. Lütfen kontrol edin.';
         return '';
     }
-    private function kilitli($anahtar) { return (int) get_transient('osc_kilit_' . md5($anahtar)) >= 5; }
+    private function kilitli($anahtar, $esik = 5) { return (int) get_transient('osc_kilit_' . md5($anahtar)) >= $esik; }
+    private function kilit_sil($anahtar) { delete_transient('osc_kilit_' . md5($anahtar)); }
+    private function kul_adi($login) { $login = strtolower(trim((string) $login)); if (is_email($login) && ($u = get_user_by('email', $login))) $login = strtolower($u->user_login); return $login; }
+    /* Kilit kuralları: aynı IP + aynı kullanıcıda 5 hata; aynı IP'de 10 hata; bir kullanıcı adına tüm dünyadan 40 hata.
+       Böylece botlar bir kullanıcının adını deneyip durduğunda gerçek sahibi kendi bağlantısından girmeye devam edebilir. */
+    private function giris_kilitli($login, $ip) { $k = $this->kul_adi($login); return $this->kilitli('ui' . $k . '|' . $ip) || $this->kilitli('ip' . $ip, 10) || $this->kilitli('u' . $k, 40); }
+    public function giris_basarili($login) { $ip = $this->ip(); $k = $this->kul_adi($login); $this->kilit_sil('ui' . $k . '|' . $ip); $this->kilit_sil('ip' . $ip); }
     private function hata_say($anahtar) { $k = 'osc_kilit_' . md5($anahtar); set_transient($k, (int) get_transient($k) + 1, 15 * MINUTE_IN_SECONDS); }
     /** wp-login.php dahil tüm girişlerde: art arda hatalı denemelerde 15 dk kilit + e-posta doğrulaması */
     public function giris_koruma($user, $login, $sifre) {
         if (empty($login) || empty($sifre)) return $user;
         $ip = $this->ip();
-        if ($this->kilitli('ip' . $ip) || $this->kilitli('u' . strtolower($login))) return new WP_Error('osc_kilit', 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.');
+        if ($this->giris_kilitli($login, $ip)) return new WP_Error('osc_kilit', 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.');
         return $user;
     }
-    public function giris_hatali($login) { $this->hata_say('ip' . $this->ip()); $this->hata_say('u' . strtolower((string) $login)); }
+    public function giris_hatali($login) { $ip = $this->ip(); $k = $this->kul_adi($login); $this->hata_say('ip' . $ip); $this->hata_say('ui' . $k . '|' . $ip); $this->hata_say('u' . $k); }
     public function dogrulama_kontrol($user) {
         if ($user instanceof WP_User && get_user_meta($user->ID, 'osc_dogrulama', true)) return new WP_Error('osc_dogrulanmadi', 'E-posta adresiniz henüz doğrulanmadı. Size gönderdiğimiz e-postadaki bağlantıya tıklayın.');
         return $user;
@@ -7443,7 +7452,7 @@ window.OSCMat = window.OSCMat || (function () {
         $eposta = isset($_POST['eposta']) ? sanitize_text_field(wp_unslash($_POST['eposta'])) : '';
         $sifre = isset($_POST['sifre']) ? (string) wp_unslash($_POST['sifre']) : '';
         if ($islem === 'giris') {
-            if ($this->kilitli('ip' . $ip) || $this->kilitli('u' . strtolower($eposta))) { $this->uy_hata = 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.'; return; }
+            if ($this->giris_kilitli($eposta, $ip)) { $this->uy_hata = 'Çok fazla hatalı giriş denemesi yapıldı. Lütfen 15 dakika sonra tekrar deneyin.'; return; }
             if (!$this->rc_dogrula('giris')) { $this->uy_hata = 'Lütfen robot olmadığınızı doğrulayın.'; return; }
             $login = $eposta;
             if (is_email($eposta)) { $u = get_user_by('email', $eposta); if ($u) $login = $u->user_login; }
@@ -10872,7 +10881,7 @@ class OSC_Tk {
     public static function seviye($s) { return preg_match('/(\d{1,2})/', (string) $s, $m) ? (int) $m[1] : 0; }
     public static function rol($uid) { $r = get_user_meta($uid, 'osc_rol', true); return $r ? $r : (user_can($uid, 'edit_others_posts') ? 'yonetici' : 'ogrenci'); }
     public static function yol() { return isset($_SERVER['REQUEST_URI']) ? trim(strtok(wp_unslash($_SERVER['REQUEST_URI']), '?'), '/') : ''; }
-    public static function ip() { return isset($_SERVER['REMOTE_ADDR']) ? preg_replace('/[^0-9a-f:.]/i', '', $_SERVER['REMOTE_ADDR']) : ''; }
+    public static function ip() { $r = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : ''; foreach (array('HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR') as $h) { if (empty($_SERVER[$h])) continue; foreach (array_reverse(array_map('trim', explode(',', (string) $_SERVER[$h]))) as $x) if (filter_var($x, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) { $r = $x; break 2; } } return preg_replace('/[^0-9a-f:.]/i', '', $r); }
     /** sanal sayfa: tema başlığı + içerik + tema altlığı */
     public static function sayfa($baslik, $aciklama, $html, $kanonik, $ldjson = null) {
         global $wp_query; $wp_query->is_404 = false; status_header(200);
@@ -12387,7 +12396,7 @@ class OSC_Okul {
         $geri = $pid ? get_permalink($pid) : home_url('/');
         if (!$pid || get_post_status($pid) !== 'publish' || mb_strlen($ad, 'UTF-8') < 2) { wp_safe_redirect($geri); exit; }
         // kötüye kullanım sınırı: IP başına 10 dakikada 20 indirme
-        $ip = md5((string) ($_SERVER['REMOTE_ADDR'] ?? '')); $k = 'osc_okul_' . $ip; $s = (int) get_transient($k);
+        $ip = md5(class_exists('OSC_Tk') && method_exists('OSC_Tk', 'ip') ? OSC_Tk::ip() : (string) ($_SERVER['REMOTE_ADDR'] ?? '')); $k = 'osc_okul_' . $ip; $s = (int) get_transient($k);
         if ($s >= 20) wp_die('Çok fazla deneme yaptın. Birkaç dakika sonra tekrar dene.', 'Soruindir', array('response' => 429, 'back_link' => true));
         set_transient($k, $s + 1, 10 * MINUTE_IN_SECONDS);
         $yol = self::yol($pid); if (!$yol || filesize($yol) > 60 * MB_IN_BYTES) { wp_safe_redirect($geri); exit; }

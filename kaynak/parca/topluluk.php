@@ -17,7 +17,7 @@ class OSC_Tk {
     public static function seviye($s) { return preg_match('/(\d{1,2})/', (string) $s, $m) ? (int) $m[1] : 0; }
     public static function rol($uid) { $r = get_user_meta($uid, 'osc_rol', true); return $r ? $r : (user_can($uid, 'edit_others_posts') ? 'yonetici' : 'ogrenci'); }
     public static function yol() { return isset($_SERVER['REQUEST_URI']) ? trim(strtok(wp_unslash($_SERVER['REQUEST_URI']), '?'), '/') : ''; }
-    public static function ip() { return isset($_SERVER['REMOTE_ADDR']) ? preg_replace('/[^0-9a-f:.]/i', '', $_SERVER['REMOTE_ADDR']) : ''; }
+    public static function ip() { $r = isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : ''; foreach (array('HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR') as $h) { if (empty($_SERVER[$h])) continue; foreach (array_reverse(array_map('trim', explode(',', (string) $_SERVER[$h]))) as $x) if (filter_var($x, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) { $r = $x; break 2; } } return preg_replace('/[^0-9a-f:.]/i', '', $r); }
     /** sanal sayfa: tema başlığı + içerik + tema altlığı */
     public static function sayfa($baslik, $aciklama, $html, $kanonik, $ldjson = null) {
         global $wp_query; $wp_query->is_404 = false; status_header(200);
@@ -1532,7 +1532,7 @@ class OSC_Okul {
         $geri = $pid ? get_permalink($pid) : home_url('/');
         if (!$pid || get_post_status($pid) !== 'publish' || mb_strlen($ad, 'UTF-8') < 2) { wp_safe_redirect($geri); exit; }
         // kötüye kullanım sınırı: IP başına 10 dakikada 20 indirme
-        $ip = md5((string) ($_SERVER['REMOTE_ADDR'] ?? '')); $k = 'osc_okul_' . $ip; $s = (int) get_transient($k);
+        $ip = md5(class_exists('OSC_Tk') && method_exists('OSC_Tk', 'ip') ? OSC_Tk::ip() : (string) ($_SERVER['REMOTE_ADDR'] ?? '')); $k = 'osc_okul_' . $ip; $s = (int) get_transient($k);
         if ($s >= 20) wp_die('Çok fazla deneme yaptın. Birkaç dakika sonra tekrar dene.', 'Soruindir', array('response' => 429, 'back_link' => true));
         set_transient($k, $s + 1, 10 * MINUTE_IN_SECONDS);
         $yol = self::yol($pid); if (!$yol || filesize($yol) > 60 * MB_IN_BYTES) { wp_safe_redirect($geri); exit; }
