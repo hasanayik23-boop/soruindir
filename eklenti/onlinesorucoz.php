@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Online Soru Çöz Pro V20 (Tam Sürüm - Modern UI)
  * Description: PDF okuma sistemi, mobil manşet ve hiyerarşik kategori yapısı dahil tam sürüm. V22: gerçek sınav modu (optik form, sınava özel net, otomatik teslim, konu analizi), canlı sınıf, ödev linki ve öğretmen test ekleme.
- * Version: 22.7
+ * Version: 22.8
  * Author: Soruindir
  * Text Domain: soruindir.net
  */
@@ -12446,6 +12446,115 @@ if (!function_exists('osc_xmlrpc_kapat')) {
     add_filter('xmlrpc_methods', function () { return array(); });
     add_filter('wp_headers', function ($h) { unset($h['X-Pingback']); return $h; });
     remove_action('wp_head', 'rsd_link');
+}
+
+/* =====================================================================
+ * Dosya önizlemesi: ZIP içindeki Word/PDF'nin ilk sayfasının gerçek
+ * görüntüsü. Görüntü yöneticinin tarayıcısında bir kez çizilir, sunucuya
+ * JPG olarak kaydedilir; ziyaretçiler hazır resmi görür.
+ * ===================================================================== */
+if (!class_exists('OSC_Onizleme')) {
+class OSC_Onizleme {
+    const KLASOR = 'soruindir-onizleme';
+    static function kur() {
+        add_action('wp_ajax_osc_onizleme_kaynak', array(__CLASS__, 'kaynak'));
+        add_action('wp_ajax_osc_onizleme_kaydet', array(__CLASS__, 'kaydet'));
+        add_action('wp_ajax_osc_onizleme_liste', array(__CLASS__, 'liste'));
+        add_action('admin_menu', function () { add_management_page('Dosya önizlemeleri', 'Dosya önizlemeleri', 'edit_others_posts', 'osc-onizleme', array(__CLASS__, 'sayfa')); });
+    }
+    static function yol($pid) { return class_exists('OSC_Okul') ? (string) OSC_Okul::yol($pid) : ''; }
+    static function anahtar($pid) { $y = self::yol($pid); return $y ? md5($y . '|' . @filemtime($y) . '|' . @filesize($y)) : ''; }
+    /** Güncel önizleme resminin adresi (yoksa boş) */
+    static function resim($pid) {
+        $m = get_post_meta($pid, '_sxd_resim', true);
+        if (!is_array($m) || empty($m['url']) || empty($m['k'])) return '';
+        return hash_equals((string) $m['k'], self::anahtar($pid)) ? (string) $m['url'] : '';
+    }
+    /** Önizlenecek belge: ZIP'teki ilk Word, yoksa ilk PDF */
+    static function belge($pid) {
+        $y = self::yol($pid); if (!$y || filesize($y) > 80 * MB_IN_BYTES) return null;
+        $ext = strtolower(pathinfo($y, PATHINFO_EXTENSION));
+        if ($ext === 'docx' || $ext === 'pdf') return array($ext, (string) file_get_contents($y));
+        if ($ext !== 'zip' || !class_exists('ZipArchive')) return null;
+        $z = new ZipArchive(); if ($z->open($y) !== true) return null;
+        $docx = -1; $pdf = -1;
+        for ($i = 0; $i < $z->numFiles && $i < 300; $i++) {
+            $st = $z->statIndex($i); $n = (string) $st['name']; $b = basename($n);
+            if (substr($n, -1) === '/' || strpos($n, '__MACOSX') !== false || strpos($b, '~$') === 0 || strpos($b, '.') === 0 || $st['size'] > 40 * MB_IN_BYTES) continue;
+            if ($docx < 0 && preg_match('/\.docx$/i', $n)) $docx = $i;
+            if ($pdf < 0 && preg_match('/\.pdf$/i', $n)) $pdf = $i;
+        }
+        $sec = $docx >= 0 ? array('docx', $docx) : ($pdf >= 0 ? array('pdf', $pdf) : null);
+        $out = $sec ? array($sec[0], (string) $z->getFromIndex($sec[1])) : null;
+        $z->close();
+        return $out;
+    }
+    static function kaynak() {
+        $pid = absint($_GET['pid'] ?? 0);
+        if (!$pid || !current_user_can('edit_post', $pid)) { status_header(403); exit; }
+        $b = self::belge($pid); if (!$b || $b[1] === '') { status_header(404); exit; }
+        while (ob_get_level()) @ob_end_clean();
+        nocache_headers();
+        header('Content-Type: ' . ($b[0] === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
+        header('X-Osc-Tur: ' . $b[0]);
+        header('Content-Length: ' . strlen($b[1]));
+        echo $b[1]; exit;
+    }
+    static function kaydet() {
+        check_ajax_referer('osc_onizleme');
+        $pid = absint($_POST['pid'] ?? 0);
+        if (!$pid || !current_user_can('edit_post', $pid)) wp_send_json_error('Yetki yok', 403);
+        $veri = (string) ($_POST['resim'] ?? '');
+        if (strpos($veri, 'data:image/jpeg;base64,') !== 0) wp_send_json_error('Geçersiz resim');
+        $bin = base64_decode(substr($veri, 23), true);
+        if ($bin === false || strlen($bin) < 2000 || strlen($bin) > 2 * MB_IN_BYTES) wp_send_json_error('Resim boyutu uygun değil');
+        $bilgi = @getimagesizefromstring($bin);
+        if (!$bilgi || $bilgi[2] !== IMAGETYPE_JPEG) wp_send_json_error('Resim okunamadı');
+        $k = self::anahtar($pid); if (!$k) wp_send_json_error('Dosya bulunamadı');
+        $up = wp_upload_dir(); $dir = trailingslashit($up['basedir']) . self::KLASOR;
+        if (!wp_mkdir_p($dir)) wp_send_json_error('Klasör oluşturulamadı');
+        if (!file_exists($dir . '/index.html')) @file_put_contents($dir . '/index.html', '');
+        foreach ((array) glob($dir . '/' . $pid . '-*.jpg') as $eski) @unlink($eski);
+        $ad = $pid . '-' . substr($k, 0, 10) . '.jpg';
+        if (!@file_put_contents($dir . '/' . $ad, $bin)) wp_send_json_error('Kaydedilemedi');
+        $url = trailingslashit($up['baseurl']) . self::KLASOR . '/' . $ad;
+        update_post_meta($pid, '_sxd_resim', array('url' => $url, 'k' => $k, 'w' => (int) $bilgi[0], 'h' => (int) $bilgi[1]));
+        do_action('litespeed_purge_post', $pid);
+        wp_send_json_success(array('url' => $url));
+    }
+    /** Önizlemesi olmayan yazılar (toplu oluşturma için) */
+    static function liste() {
+        check_ajax_referer('osc_onizleme');
+        if (!current_user_can('edit_others_posts')) wp_send_json_error('Yetki yok', 403);
+        $ofs = absint($_POST['ofs'] ?? 0); $adet = 60;
+        $ids = get_posts(array('post_type' => 'post', 'post_status' => 'publish', 'fields' => 'ids', 'numberposts' => $adet, 'offset' => $ofs, 'orderby' => 'date', 'order' => 'DESC', 'meta_query' => array(array('key' => 'boyut', 'compare' => 'EXISTS'), array('key' => 'boyut', 'value' => '', 'compare' => '!='))));
+        $eksik = array();
+        foreach ($ids as $id) if (!self::resim($id) && preg_match('/\.(zip|docx|pdf)$/i', self::yol($id))) $eksik[] = array('id' => $id, 'baslik' => get_the_title($id));
+        wp_send_json_success(array('eksik' => $eksik, 'sonraki' => count($ids) < $adet ? 0 : $ofs + $adet));
+    }
+    /** Tarayıcıda çizim yapan betik (yalnız yöneticilere basılır) */
+    static function betik() {
+        static $basildi = false; if ($basildi) return ''; $basildi = true;
+        $ajax = esc_url(admin_url('admin-ajax.php')); $n = wp_create_nonce('osc_onizleme');
+        return '<script>window.OSCON=window.OSCON||(function(){var A="' . $ajax . '",N="' . $n . '",L={jszip:"https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js",docx:"https://cdn.jsdelivr.net/npm/docx-preview@0.3/dist/docx-preview.min.js",h2c:"https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js",pdf:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",pdfw:"https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"},Y={};
+function js(u){return Y[u]||(Y[u]=new Promise(function(ok,no){var s=document.createElement("script");s.src=u;s.onload=ok;s.onerror=function(){no(new Error("Kütüphane yüklenemedi: "+u))};document.head.appendChild(s)}))}
+async function pdfCiz(buf){await js(L.pdf);pdfjsLib.GlobalWorkerOptions.workerSrc=L.pdfw;var d=await pdfjsLib.getDocument({data:buf}).promise,p=await d.getPage(1),v1=p.getViewport({scale:1}),v=p.getViewport({scale:1100/v1.width}),c=document.createElement("canvas");c.width=Math.round(v.width);c.height=Math.round(v.height);var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);await p.render({canvasContext:x,viewport:v}).promise;return c}
+async function docxCiz(buf){await js(L.jszip);await js(L.docx);await js(L.h2c);var k=document.createElement("div");k.style.cssText="position:absolute;left:-12000px;top:0;width:1000px;background:#fff;";document.body.appendChild(k);try{await docx.renderAsync(buf,k,null,{inWrapper:false,breakPages:true,ignoreLastRenderedPageBreak:false,experimental:true,useBase64URL:true,renderHeaders:true,renderFooters:false});await new Promise(function(r){setTimeout(r,400)});var s=k.querySelector("section.docx")||k;var w=s.offsetWidth||794,h=Math.min(s.scrollHeight||1123,Math.round(w*1.414));return await html2canvas(s,{backgroundColor:"#ffffff",scale:Math.max(1,1100/w),useCORS:true,logging:false,width:w,height:h,windowWidth:Math.max(1200,w+100)})}finally{k.remove()}}
+async function olustur(pid){var r=await fetch(A+"?action=osc_onizleme_kaynak&pid="+pid,{credentials:"same-origin"});if(!r.ok)throw new Error("Dosya alınamadı ("+r.status+")");var tur=r.headers.get("X-Osc-Tur"),buf=await r.arrayBuffer(),c=tur==="pdf"?await pdfCiz(buf):await docxCiz(buf);var w=c.width,h=Math.min(c.height,Math.round(w*1.414)),o=document.createElement("canvas"),ow=Math.min(900,w);o.width=ow;o.height=Math.round(h*ow/w);var ox=o.getContext("2d");ox.fillStyle="#fff";ox.fillRect(0,0,o.width,o.height);ox.drawImage(c,0,0,w,h,0,0,o.width,o.height);var f=new FormData();f.append("action","osc_onizleme_kaydet");f.append("pid",pid);f.append("_wpnonce",N);f.append("resim",o.toDataURL("image/jpeg",0.84));var s=await fetch(A,{method:"POST",body:f,credentials:"same-origin"}),j=await s.json();if(!j.success)throw new Error(j.data||"Kaydedilemedi");return j.data.url}
+return {olustur:olustur,ajax:A,nonce:N}})();</script>';
+    }
+    static function sayfa() {
+        echo '<div class="wrap"><h1>Dosya önizlemeleri</h1><p>İndirme kutusunda dosyanın <b>gerçek ilk sayfası</b> resim olarak görünür. Resim, ZIP içindeki ilk Word (yoksa PDF) dosyasından bir kez çizilip kaydedilir; ziyaretçiler hazır resmi görür. Yeni eklenen dosyaların resmi, yazıyı yönetici olarak açtığınızda kendiliğinden oluşur. Eski dosyalar için aşağıdaki düğmeyi kullanın; bu sayfa açık kaldığı sürece sırayla oluşturulur.</p>';
+        echo '<p><button class="button button-primary" id="oscon-basla">Eksik önizlemeleri oluştur</button> <button class="button" id="oscon-dur" disabled>Durdur</button> <span id="oscon-durum" style="margin-left:10px"></span></p><ol id="oscon-log" style="max-height:420px;overflow:auto;background:#fff;border:1px solid #dcdcde;padding:10px 10px 10px 34px"></ol></div>';
+        echo self::betik();
+        echo '<script>(function(){var b=document.getElementById("oscon-basla"),d=document.getElementById("oscon-dur"),du=document.getElementById("oscon-durum"),lg=document.getElementById("oscon-log"),dur=false,tamam=0,hata=0;
+function yaz(t,r){var li=document.createElement("li");li.innerHTML=t;if(r)li.style.color=r;lg.insertBefore(li,lg.firstChild)}
+async function liste(ofs){var f=new FormData();f.append("action","osc_onizleme_liste");f.append("_wpnonce",OSCON.nonce);f.append("ofs",ofs);var r=await fetch(OSCON.ajax,{method:"POST",body:f,credentials:"same-origin"});return (await r.json()).data}
+b.onclick=async function(){b.disabled=true;d.disabled=false;dur=false;var ofs=0;do{var l=await liste(ofs);for(var i=0;i<l.eksik.length&&!dur;i++){var e=l.eksik[i];du.textContent="Oluşturuluyor: "+e.baslik+" · tamam "+tamam+", hata "+hata;try{var u=await OSCON.olustur(e.id);tamam++;yaz("<a href=\""+u+"\" target=\"_blank\">"+e.baslik.replace(/</g,"&lt;")+"</a> ✓")}catch(x){hata++;yaz(e.baslik.replace(/</g,"&lt;")+" — "+x.message,"#b32d2e")}}ofs=l.sonraki}while(ofs&&!dur);du.textContent=(dur?"Durduruldu":"Bitti")+" · tamam "+tamam+", hata "+hata;b.disabled=false;d.disabled=true};
+d.onclick=function(){dur=true;d.disabled=true}})();</script>';
+    }
+}
+OSC_Onizleme::kur();
 }
 
 /* =====================================================================

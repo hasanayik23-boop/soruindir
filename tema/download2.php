@@ -270,6 +270,10 @@ $sxd_onizle = function () use ($sxd_file, $sxd_url, $sxd_pid) {
     return $s;
 };
 $sxd_on = $sxd_onizle();
+// gerçek sayfa görüntüsü (yönetici tarayıcısında bir kez çizilip kaydedilir)
+$sxd_resim = class_exists('OSC_Onizleme') ? OSC_Onizleme::resim($sxd_pid) : '';
+$sxd_cizer = !$sxd_resim && $sxd_url && class_exists('OSC_Onizleme') && current_user_can('edit_post', $sxd_pid);
+$sxd_kagit = $sxd_resim || $sxd_cizer;
 $sxd_cevap = (bool) preg_match('/cevap|yanıt anahtar/iu', $sxd_title . ' ' . implode(' ', $sxd_on['dosyalar']) . ' ' . wp_strip_all_tags((string) get_post_field('post_content', $sxd_pid)));
 
 // kutudaki açıklama (sayfanın üstündeki özet paragrafı buraya taşınır)
@@ -327,6 +331,14 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     .sxd-okul input[type=text]:focus { outline:none; border-color:var(--ana); box-shadow:0 0 0 3px rgba(30,90,168,.15); }
     .sxd-okul-n { margin:-2px 0 9px; font-size:13.5px; line-height:1.5; color:#4A5468; }
     .sxd-okul small { display:block; margin-top:6px; font-size:12px; color:var(--gri); }
+    .sxd-kg.sxd-res { padding:0; overflow:hidden; background:#fff; }
+    .sxd-kg.sxd-res img { display:block; width:100%; height:100%; object-fit:cover; object-position:top center; }
+    .sxd-ciz { display:flex; height:100%; align-items:center; justify-content:center; padding:20px; text-align:center; font:600 13px/1.4 'Figtree',sans-serif; color:#64748B; }
+    .sxd-bk-ic.sxd-bk-res { padding:14px; font-family:'Figtree',sans-serif; }
+    .sxd-bk-res img { display:block; width:100%; height:auto; border:1px solid #E4E7EE; border-radius:6px; }
+    .sxd-gv.sxd-tek { grid-template-columns:minmax(0,1fr); }
+    .sxd-gv.sxd-tek .sxd-solk { order:2; }
+    .sxd-gv.sxd-tek .sxd-solk .sxd-uc { max-width:520px; }
     .sxd-ir { margin-top:16px; }
     .sxd .sxd-ir .sxd-dl { flex:1; min-width:0; margin:0; padding:15px 16px 15px 22px; gap:12px; }
     .sxd-ir .sxd-dl > span { min-width:0; }
@@ -453,16 +465,15 @@ $sxd_yeni = time() < strtotime('2027-02-01');
 
 <div class="sxd-dis<?php echo $sxd_tasi ? ' sxd-tasi' : ''; ?>">
 <section class="sxd" aria-label="Dosya indirme" data-sxd data-pid="<?php echo $sxd_pid; ?>" data-ajax="<?php echo esc_url($sxd_ajax); ?>">
-    <div class="sxd-gv">
+    <div class="sxd-gv<?php echo $sxd_kagit ? '' : ' sxd-tek'; ?>">
         <div class="sxd-solk">
+        <?php if ($sxd_kagit): ?>
         <button type="button" class="sxd-yg" data-sxd-on aria-label="Belgenin ilk sayfasını büyüt">
             <span class="sxd-rz t-<?php echo esc_attr($sxd_tone); ?>"><?php echo esc_html($sxd_badge); ?></span>
             <span class="sxd-kg k3"></span><span class="sxd-kg k2"></span>
-            <span class="sxd-kg k1"><?php
-                if ($sxd_on['satir']) { foreach (array_slice($sxd_on['satir'], 0, 16) as $sxd_s) echo '<p class="' . ($sxd_s[1] ? 'b ' : '') . ($sxd_s[2] ? 'c' : '') . '">' . esc_html($sxd_s[0]) . '</p>'; }
-                else { echo '<p class="b c">' . esc_html(mb_strtoupper(strtr($sxd_kisa, array('i' => 'İ', 'ı' => 'I')), 'UTF-8')) . '</p>'; if (!empty($sxd_cats)) echo '<p class="c">' . esc_html($sxd_cats[0]->name) . '</p>'; echo '<p>&nbsp;</p>'; foreach ($sxd_on['dosyalar'] as $sxd_f) echo '<p class="dosya">📄 ' . esc_html($sxd_f) . '</p>'; }
-            ?><span class="sxd-sol"><span>👁 <?php echo $sxd_on['satir'] ? 'İlk sayfayı büyüt' : 'Dosyanın içi'; ?></span></span></span>
+            <span class="sxd-kg k1 sxd-res" data-sxd-res><?php if ($sxd_resim): ?><img src="<?php echo esc_url($sxd_resim); ?>" alt="<?php echo esc_attr($sxd_title . ' ilk sayfa önizlemesi'); ?>" width="900" height="1273" decoding="async"><?php else: ?><span class="sxd-ciz">Önizleme hazırlanıyor…</span><?php endif; ?><span class="sxd-sol"><span>👁 İlk sayfayı büyüt</span></span></span>
         </button>
+        <?php endif; ?>
         <div class="sxd-uc">
             <?php if ($sxd_forum): ?><a class="sxd-forum" href="<?php echo esc_url($sxd_forum); ?>">💬 Forumda konuş<?php if ($sxd_yeni): ?><b data-sxd-yeni>YENİ</b><?php endif; ?></a><?php endif; ?>
             <?php $sxd_eu = rawurlencode($sxd_link); $sxd_et = rawurlencode($sxd_title); ?>
@@ -553,10 +564,8 @@ $sxd_yeni = time() < strtotime('2027-02-01');
     </div>
 </div>
 
-<div class="sxd-bk" data-sxd-bk role="dialog" aria-modal="true" aria-label="Belge önizlemesi"><div class="sxd-bk-ic"><button type="button" class="sxd-bk-x" data-sxd-bk-x aria-label="Kapat">×</button><?php
-    if ($sxd_on['satir']) foreach ($sxd_on['satir'] as $sxd_s) echo '<p class="' . ($sxd_s[1] ? 'b ' : '') . ($sxd_s[2] ? 'c' : '') . '">' . esc_html($sxd_s[0]) . '</p>';
-    else { echo '<p class="b c">' . esc_html($sxd_kisa) . '</p>'; foreach ($sxd_on['dosyalar'] as $sxd_f) echo '<p>📄 ' . esc_html($sxd_f) . '</p>'; }
-?><div class="sxd-bk-alt"><span><?php echo $sxd_on['satir'] ? 'Belgenin ilk satırları · devamı dosyada' : 'Dosyanın içindekiler'; ?></span><?php if ($sxd_url): ?><a href="<?php echo esc_url($sxd_url); ?>" data-sxd-download2 rel="nofollow">⬇ Dosyayı indir</a><?php endif; ?></div></div></div>
+<?php if ($sxd_kagit): ?><div class="sxd-bk" data-sxd-bk role="dialog" aria-modal="true" aria-label="Belge önizlemesi"><div class="sxd-bk-ic sxd-bk-res"><button type="button" class="sxd-bk-x" data-sxd-bk-x aria-label="Kapat">×</button><div data-sxd-bk-res><?php if ($sxd_resim): ?><img src="<?php echo esc_url($sxd_resim); ?>" alt="" loading="lazy"><?php endif; ?></div><div class="sxd-bk-alt"><span>Belgenin ilk sayfası · devamı dosyada</span><?php if ($sxd_url): ?><a href="<?php echo esc_url($sxd_url); ?>" data-sxd-download2 rel="nofollow">⬇ Dosyayı indir</a><?php endif; ?></div></div></div><?php endif; ?>
+<?php if ($sxd_cizer) { echo OSC_Onizleme::betik(); ?><script>(function(){var r=document.querySelector('[data-sxd-res]');if(!r||!window.OSCON)return;OSCON.olustur(<?php echo (int) $sxd_pid; ?>).then(function(u){r.querySelector('.sxd-ciz').outerHTML='<img src="'+u+'" alt="">';var b=document.querySelector('[data-sxd-bk-res]');if(b)b.innerHTML='<img src="'+u+'" alt="">';}).catch(function(e){var c=r.querySelector('.sxd-ciz');if(c)c.textContent='Önizleme oluşturulamadı: '+e.message;console.warn(e);});})();</script><?php } ?>
 </div>
 
 <script>
