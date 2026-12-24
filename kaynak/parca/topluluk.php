@@ -1566,3 +1566,20 @@ class OSC_Okul {
 }
 OSC_Okul::kur();
 }
+
+/* =====================================================================
+ * XML-RPC kapalı: botların toplu şifre denemesi (system.multicall) için
+ * kullandığı eski arayüz. Sitede bunu kullanan bir eklenti yok.
+ * ===================================================================== */
+if (!function_exists('osc_xmlrpc_kapat')) {
+    function osc_xmlrpc_kapat() {
+        if (defined('XMLRPC_REQUEST') && XMLRPC_REQUEST && !apply_filters('osc_xmlrpc_acik', false)) {
+            status_header(403); header('Content-Type: text/plain; charset=UTF-8'); echo 'XML-RPC kapalı.'; exit;
+        }
+    }
+    osc_xmlrpc_kapat();
+    add_filter('xmlrpc_enabled', '__return_false');
+    add_filter('xmlrpc_methods', function () { return array(); });
+    add_filter('wp_headers', function ($h) { unset($h['X-Pingback']); return $h; });
+    remove_action('wp_head', 'rsd_link');
+}
